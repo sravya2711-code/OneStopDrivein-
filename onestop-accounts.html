@@ -297,7 +297,7 @@ body{overscroll-behavior-y:contain}
 
 <header>
   <div class="syncrow">
-    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v2dec-a</span></div>
+    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v2dec-b</span></div>
   </div>
   <div class="brandrow">
     <div class="brandbox">
@@ -340,7 +340,7 @@ body{overscroll-behavior-y:contain}
       <button class="btn out" id="btnExp">− Expense</button>
       <button class="btn inn" id="btnCol">+ Collection</button>
     </div>
-    <div class="btnrow"><button class="btn gold" id="btnOC">₹ Cash given to Triveni</button></div>
+    <div class="btnrow"><button class="btn gold" id="btnOC">₹ Cash given to manager</button></div>
     <div class="btnrow"><button class="btn ghost" id="btnDayCopy">Copy today's report</button></div>
 
     <div class="secttl">Food and lodge expenses</div>
@@ -361,7 +361,7 @@ body{overscroll-behavior-y:contain}
     <div id="fxList"></div>
     <div class="btnrow"><button class="btn ghost" id="btnCsvFx">Export food and lodge expenses CSV</button></div>
 
-    <div class="secttl">Cash given to Triveni</div>
+    <div class="secttl">Cash given to manager</div>
     <div class="sub" style="margin:-3px 4px 8px">Cash you handed over for expenses and salaries in this period. It is in the box, but never counted as takings.</div>
     <div class="card" id="ocSum" style="display:none;margin-bottom:8px"></div>
     <div id="ocList"></div>
@@ -704,7 +704,7 @@ const FIELD_LABEL = {
   ev:'Event', type:'Type', emp:'Person', g:'Advance given', r:'Recovered',
   hall:'Hall', slot:'Session', occ:'Occasion', cust:'Customer', ph2:'Phone',
   price:'Hall rent', paid:'Received so far', guests:'Guests', notes:'Notes',
-  ac:'AC / Non-AC', roy:'Royalty', lab:'Labour charges',
+  ac:'AC / Non-AC', roy:'Royalty', lab:'Labour charges', xc:'Other charges',
   loc:'Where it is', vendor:'Shop or vendor', paidOn:'Received on', qty:'Quantity',
   so:'Self cash', disc:'Discount', discWhy:'Discount reason', adv:'Advance given',
   advOn:'Advance on', advMode:'Advance by', fin:'Balance paid', finOn:'Balance paid on',
@@ -713,7 +713,9 @@ const FIELD_LABEL = {
 };
 const SKIP_FIELDS = ['id','link','hallLink','hallLinks','fromBooking','post','paid'];
 const snapshot = o => JSON.parse(JSON.stringify(o || {}));
-const showVal = v => (v === undefined || v === null || v === '') ? '—' : String(v);
+const showVal = v => (v === undefined || v === null || v === '') ? '—'
+  : Array.isArray(v) ? (v.length ? v.map(x => x && typeof x === 'object' ? `${x.n||'Other'} ${x.a||0}` : String(x)).join(', ') : '—')
+  : String(v);
 function changeList(before, after){
   const out = [];
   const keys = new Set([...Object.keys(before||{}), ...Object.keys(after||{})]);
@@ -1286,7 +1288,7 @@ function entryChooser(){
     <p class="note">Money going out, or money coming in.</p>
     <button class="btn out" id="c_exp" style="margin-bottom:9px">− Expense</button>
     <button class="btn inn" id="c_col" style="margin-bottom:9px">+ Cash &amp; UPI collection</button>
-    <button class="btn gold" id="c_oc">₹ Cash given to Triveni</button>
+    <button class="btn gold" id="c_oc">₹ Cash given to manager</button>
   `);
   $('#c_oc').onclick = () => ownerCashForm();
   $('#c_exp').onclick = () => expenseForm();
@@ -1482,11 +1484,11 @@ const OC_FOR = ["Expenses and salaries","Salaries","Daily expenses","Purchases",
 function ownerCashForm(id){
   const e = id ? DB.ledger.find(x=>x.id===id) : null;
   const v = k => e && e[k]!==undefined && e[k]!==null ? e[k] : '';
-  const to0 = e ? (e.to || 'Triveni') : 'Triveni';
+  const to0 = e ? (e.to || 'Manager') : 'Manager';
   const for0 = e ? (e.cat || OC_FOR[0]) : OC_FOR[0];
   const box = openingFor(id).amt;
   openSheet(`
-    <h2>${e?'Edit cash given':'Cash given to Triveni'}</h2>
+    <h2>${e?'Edit cash given':'Cash given to manager'}</h2>
     <p class="note">Cash you hand over for expenses and salaries. It goes into the food and lodge box, so the payments she makes come out of it — but it is your money, not takings, so it is never counted as a collection.</p>
     <div class="callout" id="ocBox">
       <div class="cr"><span class="ck">Cash in the box</span><span class="cv">₹${money(box)}</span></div>
@@ -1519,7 +1521,7 @@ function ownerCashForm(id){
   $('#o_save').onclick = () => {
     const amt = num($('#o_amt').value);
     if(!amt){ toast('Enter an amount'); return; }
-    const rec = { d:$('#o_d').value, oc:amt, to:$('#o_to').value.trim() || 'Triveni',
+    const rec = { d:$('#o_d').value, oc:amt, to:$('#o_to').value.trim() || 'Manager',
                   cat:$('#o_for').value, ds:$('#o_ds').value.trim() };
     const label = 'Cash to ' + rec.to + (rec.ds ? ' — ' + rec.ds : '');
     if(e){
@@ -2192,7 +2194,13 @@ const bookInRange = b => bookDays(b).some(inRange);
    Money in comes in two parts: the advance, and the final settlement that clears
    the rest. Older bookings only had one "received so far" figure — that is read
    as the advance, so nothing already entered changes. */
-const bookGross = b => num(b.price) + num(b.roy) + num(b.lab);
+/* Other charges — any number of named extras (decoration, catering, sound…),
+   added on the booking itself so new kinds never need a code change. */
+const bookXc    = b => Array.isArray(b.xc) ? b.xc.filter(x => x && num(x.a)) : [];
+const bookXcSum = b => bookXc(b).reduce((s,x)=>s+num(x.a),0);
+const XC_SUGGEST = ["Decoration","Catering","Flowers","Sound & lights","Stage & backdrop",
+  "Generator / power","Extra hours","Chairs & tables","Cleaning","Water","Parking"];
+const bookGross = b => num(b.price) + num(b.roy) + num(b.lab) + bookXcSum(b);
 const bookTotal = b => Math.max(0, bookGross(b) - num(b.disc));
 const bookAdv   = b => b.adv !== undefined ? num(b.adv) : num(b.paid);
 const bookFin   = b => num(b.fin);
@@ -2243,7 +2251,7 @@ function bookingForm(id){
   const modes = sel => ['Cash','UPI','Bank'].map(m=>`<option${sel===m?' selected':''}>${m}</option>`).join('');
   openSheet(`
     <h2>${e?'Edit booking':'Hall booking'}</h2>
-    <p class="note">Which hall, AC or not, which day, and what they agreed to pay. Royalty and labour are only filled in when you charge them.</p>
+    <p class="note">Which hall, AC or not, which day, and what they agreed to pay. Royalty, labour and other charges are only filled in when you charge them.</p>
     <div class="f2">
       <div class="f"><label for="b_hall">Hall</label><select id="b_hall">
         ${HALLS.map(x=>`<option${v('hall')===x?' selected':''}>${x}</option>`).join('')}</select></div>
@@ -2279,6 +2287,11 @@ function bookingForm(id){
       <div class="f"><label for="b_roy">Royalty</label><input type="number" inputmode="numeric" id="b_roy" value="${v('roy')}" placeholder="optional"></div>
       <div class="f"><label for="b_lab">Labour charges</label><input type="number" inputmode="numeric" id="b_lab" value="${v('lab')}" placeholder="optional"></div>
     </div>
+    <div class="f" style="margin-bottom:6px"><label>Other charges</label></div>
+    <div id="b_xcList"></div>
+    <datalist id="b_xcNames">${[...new Set(XC_SUGGEST.concat(DB.bookings.flatMap(b => bookXc(b).map(x => x.n)).filter(Boolean)))]
+      .map(n=>`<option value="${String(n).replace(/"/g,'&quot;')}">`).join('')}</datalist>
+    <button class="btn ghost" type="button" id="b_xcAdd" style="height:40px;margin:0 0 11px">+ Add a charge (decoration, catering…)</button>
     <div class="f"><label for="b_discWhy">Discount reason</label><input type="text" id="b_discWhy" value="${(v('discWhy')+'').replace(/"/g,'&quot;')}" placeholder="optional — e.g. regular customer, rounded off"></div>
 
     <div class="secttl" style="margin-top:6px">Advance given</div>
@@ -2321,8 +2334,30 @@ function bookingForm(id){
     ${e?'<div class="btnrow"><button class="btn danger" id="b_del">Delete this booking</button></div>':''}
   `);
   let finTouched = !!(e && num(e.fin));
+  /* other charges: one row per charge — name, amount, remove */
+  const xcRow = (x) => {
+    const row = document.createElement('div');
+    row.className = 'xcrow';
+    row.style.cssText = 'display:grid;grid-template-columns:1fr 110px 40px;gap:7px;margin-bottom:8px;align-items:center';
+    const inp = 'height:44px;border:1px solid var(--line);border-radius:11px;background:var(--field);padding:0 10px;font-size:16px;width:100%;min-width:0';
+    row.innerHTML = `<input type="text" class="xc_n" list="b_xcNames" placeholder="What for" style="${inp};font-family:var(--fb)">
+      <input type="number" inputmode="numeric" class="xc_a" placeholder="₹ 0" style="${inp};font-family:var(--fn)">
+      <button type="button" class="xbtn xc_x" aria-label="Remove this charge">&times;</button>`;
+    row.querySelector('.xc_n').value = (x && x.n) || '';
+    row.querySelector('.xc_a').value = x && num(x.a) ? num(x.a) : '';
+    row.querySelector('.xc_a').oninput = () => { fillFin(); due(); };
+    row.querySelector('.xc_x').onclick = () => { row.remove(); fillFin(); due(); };
+    $('#b_xcList').appendChild(row);
+    return row;
+  };
+  (e ? bookXc(e) : []).forEach(xcRow);
+  $('#b_xcAdd').onclick = () => { const r = xcRow(); r.querySelector('.xc_n').focus(); };
+  const readXc = () => [...document.querySelectorAll('#b_xcList .xcrow')]
+    .map(r => ({ n: r.querySelector('.xc_n').value.trim() || 'Other charge', a: num(r.querySelector('.xc_a').value) }))
+    .filter(x => x.a);
   const read = () => {
-    const gross = num($('#b_price').value) + num($('#b_roy').value) + num($('#b_lab').value);
+    const gross = num($('#b_price').value) + num($('#b_roy').value) + num($('#b_lab').value)
+                + readXc().reduce((s,x)=>s+x.a,0);
     const disc = num($('#b_disc').value);
     const tot = Math.max(0, gross - disc);
     const adv = num($('#b_adv').value), fin = num($('#b_fin').value);
@@ -2339,7 +2374,7 @@ function bookingForm(id){
     $('#dueVal').style.color = r.due ? 'var(--out)' : 'var(--in)';
     const over = r.paid - r.tot;
     $('#shortRow').style.display = cleared && r.due ? '' : 'none';
-    $('#dueNote').textContent = !r.tot ? 'Fill in the rent. Royalty, labour and discount are only counted when you enter them.'
+    $('#dueNote').textContent = !r.tot ? 'Fill in the rent. Royalty, labour, other charges and discount are only counted when you enter them.'
       : cleared && r.due ? `Marked as cleared, but ₹${money(r.due)} has not come in. If you let it go, count it as discount.`
       : over > 0 ? `₹${money(over)} more than the total has been entered — check the amounts.`
       : r.due ? (r.adv ? 'Advance taken. ' : '') + 'To collect before or on the function day.'
@@ -2370,7 +2405,7 @@ function bookingForm(id){
       slot:$('#b_slot').value, occ:$('#b_occ').value, cust:$('#b_cust').value.trim(),
       ph:$('#b_ph').value.trim(), guests:num($('#b_guests').value)||'',
       price:num($('#b_price').value),
-      roy:num($('#b_roy').value)||'', lab:num($('#b_lab').value)||'',
+      roy:num($('#b_roy').value)||'', lab:num($('#b_lab').value)||'', xc:readXc(),
       disc:r.disc||'', discWhy:$('#b_discWhy').value.trim(),
       adv:r.adv, advOn:$('#b_advOn').value, advMode:$('#b_advMode').value,
       fin:r.fin||'', finOn:$('#b_finOn').value, finMode:$('#b_finMode').value,
@@ -2398,7 +2433,7 @@ function bookingForm(id){
     if(e) logHist('edited','Hall booking', blabel, bookTotal(rec), changeList(before, snapshot(bk)));
     else  logHist('added','Hall booking', blabel, bookTotal(rec),
       [`Date: ${rec.d}`, `Session: ${rec.slot}`, `Occasion: ${rec.occ}`, `Hall: ${rec.hall} · ${rec.ac}`,
-       `Hall rent: ${rec.price}`, ...(rec.roy?[`Royalty: ${rec.roy}`]:[]), ...(rec.lab?[`Labour: ${rec.lab}`]:[]),
+       `Hall rent: ${rec.price}`, ...(rec.roy?[`Royalty: ${rec.roy}`]:[]), ...(rec.lab?[`Labour: ${rec.lab}`]:[]), ...rec.xc.map(x=>`${x.n}: ${x.a}`),
        ...(rec.disc?[`Discount: ${rec.disc}${rec.discWhy?' ('+rec.discWhy+')':''}`]:[]),
        `Total charged: ${bookTotal(rec)}`, `Advance: ${rec.adv||0}`,
        ...(rec.fin?[`Balance paid: ${rec.fin}`]:[]), `Balance due: ${bookDue(rec)}`,
@@ -2737,11 +2772,11 @@ function renderOneStop(){
   }
   $('#ocList').innerHTML = oc.length ? oc.map(r=>`
     <button class="row" data-id="${r.id}">
-      <div class="m"><div class="t">To ${r.to || 'Triveni'}${r.ds ? ' — ' + r.ds : ''}</div>
+      <div class="m"><div class="t">To ${r.to || 'Manager'}${r.ds ? ' — ' + r.ds : ''}</div>
         <div class="s wrap">${dLabel(r.d)} · ${r.cat || 'Expenses and salaries'}</div></div>
       <div class="a" style="color:var(--hall)">+₹${money(r.oc)}</div>
     </button>`).join('')
-    : `<div class="empty"><b>No cash given in this period</b>Use “₹ Cash given to Triveni” when you hand over money for expenses or salaries.</div>`;
+    : `<div class="empty"><b>No cash given in this period</b>Use “₹ Cash given to manager” when you hand over money for expenses or salaries.</div>`;
   document.querySelectorAll('#ocList .row').forEach(b => b.onclick = () => editLine(b.dataset.id));
 
   /* ---- collection entries ---- */
@@ -3018,7 +3053,7 @@ function stripHTML(x){
   const given = num(r.oc);
   const spent = cash + upiOut + selfOut, got = cin + upin + given;
   const cls = x.reset ? 'reset' : (spent ? 'hasout' : (got ? 'hasin' : ''));
-  const title = given ? 'Cash to ' + (r.to || 'Triveni') + (r.ds ? ' — ' + r.ds : '')
+  const title = given ? 'Cash to ' + (r.to || 'Manager') + (r.ds ? ' — ' + r.ds : '')
               : r.ds ? r.ds : (spent ? (r.cat||'Payment') : 'Collection');
   const amt = spent ? `<span class="amt" style="color:var(--out)">−${money(spent)}</span>`
             : got   ? `<span class="amt" style="color:var(--in)">+${money(got)}</span>`
@@ -3065,7 +3100,8 @@ function renderBookings(){
     const d = bookDue(b), past = (b.d2 || b.d) < today;
     const when = b.d2 && b.d2 > b.d ? dLabel(b.d)+' – '+dLabel(b.d2) : dLabel(b.d);
     const tags = [b.hall, b.ac, b.slot, b.occ].filter(Boolean).join(' · ');
-    const extra = [num(b.roy)?'royalty ₹'+money(b.roy):'', num(b.lab)?'labour ₹'+money(b.lab):'']
+    const extra = [num(b.roy)?'royalty ₹'+money(b.roy):'', num(b.lab)?'labour ₹'+money(b.lab):'',
+                   ...bookXc(b).map(x => String(x.n).toLowerCase()+' ₹'+money(x.a))]
                   .filter(Boolean).join(' · ');
     return `<button class="row" data-id="${b.id}">
       <div class="m">
@@ -3261,13 +3297,13 @@ function renderReport(){
       <div class="stat"><div class="k">Spent by UPI</div><div class="v out">₹${money(t.uo)}</div></div>
       ${t.so ? `<div class="stat"><div class="k">Spent from self cash</div><div class="v out">₹${money(t.so)}</div></div>` : ''}
       <div class="stat"><div class="k">Total spent</div><div class="v out">₹${money(t.spent)}</div></div>
-      ${t.oc ? `<div class="stat wide"><div class="k">Cash given to Triveni (${t.ocN} time${t.ocN===1?'':'s'}) — not income</div><div class="v" style="color:var(--hall)">₹${money(t.oc)}</div></div>` : ''}
+      ${t.oc ? `<div class="stat wide"><div class="k">Cash given to manager (${t.ocN} time${t.ocN===1?'':'s'}) — not income</div><div class="v" style="color:var(--hall)">₹${money(t.oc)}</div></div>` : ''}
       <div class="stat wide"><div class="k">Collected − spent</div>
         <div class="v ${t.net<0?'out':'in'}">${t.net<0?'−':''}₹${money(Math.abs(t.net))}</div></div>
     </div>
     <div class="formula" style="margin-top:9px">Hall money is not inside these figures. It is shown on its own below.${
       t.so ? `<br>Self cash ₹${money(t.so)} is counted as expenditure here, though it never came out of the box.` : ''}${
-      t.oc ? `<br>Cash you gave Triveni went into the box to pay these costs. It is your money, not takings, so it is not in Total collected.` : ''}</div>
+      t.oc ? `<br>Cash you gave the manager went into the box to pay these costs. It is your money, not takings, so it is not in Total collected.` : ''}</div>
 
     <div class="secttl">Function hall</div>
     <div class="grid">
@@ -3367,7 +3403,7 @@ function dayReport(){
 FOOD & LODGE
 Restaurant cash: ₹${money(rc)}
 Room cash: ₹${money(rm)}
-UPI: ₹${money(up)}${oc ? `\nCash given to Triveni: ₹${money(oc)}` : ''}
+UPI: ₹${money(up)}${oc ? `\nCash given to manager: ₹${money(oc)}` : ''}
 Cash paid out: ₹${money(co)}
 UPI paid out: ₹${money(uo)}${so ? `\nSelf cash paid out: ₹${money(so)}` : ''}
 Total spent: ₹${money(co+uo+so)}
@@ -3430,10 +3466,10 @@ document.querySelectorAll('[data-bv]').forEach(x =>
   x.onclick = () => { BOOKVIEW = x.dataset.bv; renderBookings(); });
 $('#btnCsvBook').onclick = () => csv(
   [['Hall','AC / Non-AC','From','To','Session','Occasion','Customer','Phone','Guests',
-    'Hall rent','Royalty','Labour','Discount','Discount reason','Total charged','Advance','Advance on','Advance by','Balance paid','Balance paid on','Balance by','Cleared','Balance due','Notes']]
+    'Hall rent','Royalty','Labour','Other charges','Discount','Discount reason','Total charged','Advance','Advance on','Advance by','Balance paid','Balance paid on','Balance by','Cleared','Balance due','Notes']]
    .concat([...DB.bookings].sort((a,b)=>(a.d||'').localeCompare(b.d||''))
      .map(b=>[b.hall,b.ac||'',b.d,b.d2||'',b.slot,b.occ,b.cust,b.ph||'',b.guests||'',
-              num(b.price),num(b.roy)||'',num(b.lab)||'',num(b.disc)||'',b.discWhy||'',bookTotal(b),
+              num(b.price),num(b.roy)||'',num(b.lab)||'',bookXc(b).map(x=>x.n+' '+num(x.a)).join('; '),num(b.disc)||'',b.discWhy||'',bookTotal(b),
               bookAdv(b),b.advOn||b.paidOn||'',b.advMode||b.mode||'',bookFin(b)||'',b.finOn||'',b.fin?(b.finMode||''):'',
               b.cleared?'Yes':'',bookDue(b),b.notes||''])),
   'hall-bookings.csv');
