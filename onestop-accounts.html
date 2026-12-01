@@ -97,6 +97,14 @@ main{padding:14px 12px 0;max-width:620px;margin:0 auto}
 .stat .v{font-family:var(--fn);font-weight:600;font-size:19px;margin-top:3px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 .v.in{color:var(--in)}.v.out{color:var(--out)}.v.hall{color:var(--hall)}.v.upi{color:#4A3E9B}
 .stat.wide{grid-column:1/-1}
+/* Tiles you can tap to type the day's figure straight in */
+.stat.tap{cursor:pointer;border-color:#BFD9CC;background:linear-gradient(180deg,#fff,#F5FBF8)}
+.stat.tap:active{background:var(--field);transform:scale(.985)}
+.stat.tap .tq{font-family:var(--fn);font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--in);margin-top:3px}
+.stat.tap .tq::before{content:"+ "}
+.qday{font-family:var(--fd);font-weight:600;font-size:15px;margin:0 0 10px;padding:9px 12px;
+  background:var(--card);border:1px solid var(--line);border-left:3px solid var(--in);border-radius:11px}
+.qday small{display:block;font-family:var(--fb);font-weight:400;font-size:11.5px;color:var(--slate);margin-top:2px;line-height:1.4}
 .formula.wide{grid-column:1/-1}
 
 /* ---------- the tape ---------- */
@@ -289,7 +297,7 @@ body{overscroll-behavior-y:contain}
 
 <header>
   <div class="syncrow">
-    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v24aug-b</span></div>
+    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v2dec-a</span></div>
   </div>
   <div class="brandrow">
     <div class="brandbox">
@@ -312,9 +320,9 @@ body{overscroll-behavior-y:contain}
     <div class="secttl" style="margin-top:2px">Food and lodge accounts</div>
     <div id="osFilter"></div>
     <div class="grid">
-      <div class="stat"><div class="k">Restaurant cash</div><div class="v in" id="s_rc">0</div></div>
-      <div class="stat"><div class="k">Room cash</div><div class="v in" id="s_rm">0</div></div>
-      <div class="stat"><div class="k">UPI collection</div><div class="v upi" id="s_up">0</div></div>
+      <div class="stat tap" data-q="rc" role="button" tabindex="0"><div class="k">Restaurant cash</div><div class="v in" id="s_rc">0</div><div class="tq">Tap to enter</div></div>
+      <div class="stat tap" data-q="rm" role="button" tabindex="0"><div class="k">Room cash</div><div class="v in" id="s_rm">0</div><div class="tq">Tap to enter</div></div>
+      <div class="stat tap" data-q="up" role="button" tabindex="0"><div class="k">UPI collection</div><div class="v upi" id="s_up">0</div><div class="tq">Tap to enter</div></div>
       <div class="stat"><div class="k">Total collected</div><div class="v in" id="s_tin">0</div></div>
       <div class="stat"><div class="k">Spent in cash</div><div class="v out" id="s_co">0</div></div>
       <div class="stat"><div class="k">Spent by UPI</div><div class="v out" id="s_uo">0</div></div>
@@ -491,8 +499,8 @@ body{overscroll-behavior-y:contain}
       <div class="grid" style="margin-top:11px">
         <div class="stat"><div class="k">Received</div><div class="v in" id="bf_inc">0</div></div>
         <div class="stat"><div class="k">Expense</div><div class="v out" id="bf_exp">0</div></div>
-        <div class="stat"><div class="k">Collected in cash</div><div class="v in" id="bf_incCash">0</div></div>
-        <div class="stat"><div class="k">Collected by UPI</div><div class="v in" id="bf_incUpi">0</div></div>
+        <div class="stat tap" data-bq="Cash" role="button" tabindex="0"><div class="k">Collected in cash</div><div class="v in" id="bf_incCash">0</div><div class="tq">Tap to enter</div></div>
+        <div class="stat tap" data-bq="UPI" role="button" tabindex="0"><div class="k">Collected by UPI</div><div class="v in" id="bf_incUpi">0</div><div class="tq">Tap to enter</div></div>
         <div class="stat wide" id="bf_bankBox" style="display:none"><div class="k">Collected by bank</div><div class="v in" id="bf_incBank">0</div></div>
         <div class="stat" id="bf_selfBox" style="display:none"><div class="k">Paid from self cash</div><div class="v out" id="bf_self">0</div></div>
         <div class="stat wide"><div class="k">Net for the period</div><div class="v" id="bf_net">0</div></div>
@@ -1827,6 +1835,140 @@ function bfForm(id, type0){
       e.ds || e.cat, e.amt, changeList(snapshot(e), {}));
     DB.bfast = DB.bfast.filter(x=>x.id!==id);
     queueSave(); closeSheet(); render(); toast('Deleted — kept in History');
+  };
+}
+
+/* ══════════ QUICK ENTRY — tap a figure, type the day's takings ══════════
+   Tapping Restaurant cash, Room cash or UPI collection (Food & Lodge tab), or
+   Collected in cash / by UPI (Breakfast tab), opens a short sheet for ONE day.
+   That day is taken from the date filter at the top of the tab:
+     • filter set to a single day → that day;
+     • filter covering several days → its last day (never later than today).
+   The day's figures go on ONE collection line, so entering restaurant cash now
+   and UPI later just fills in the same line instead of making new ones. */
+function quickDay(){
+  if(RANGE.from === RANGE.to) return RANGE.from;
+  const t = istToday();
+  return RANGE.to < t ? RANGE.to : t;
+}
+function quickDayNote(d){
+  return RANGE.from === RANGE.to
+    ? 'Taken from the date filter at the top. Change the filter to enter another day.'
+    : 'The date filter covers several days, so this goes on its last day. Pick one day in the filter (or tap Today / Yesterday) to enter a different day.';
+}
+const qInput = (id, label, val) => `<div class="f"><label for="${id}">${label}</label>
+  <input type="number" inputmode="numeric" id="${id}" value="${val===''||val===undefined||val===null?'':val}" placeholder="0"></div>`;
+
+/* ---- Food & Lodge: restaurant cash, room cash, UPI ---- */
+function quickCollection(focus){
+  const d = quickDay();
+  /* the day's own collection line — money in only, nothing paid out on it */
+  const isColOnly = r => r.d === d && isFL(r) && !isExpense(r) && !num(r.oc);
+  const lines = DB.ledger.filter(isColOnly);
+  const e = lines.length ? lines[lines.length-1] : null;
+  const others = lines.filter(r => r !== e);
+  const oSum = k => others.reduce((s,r)=>s+num(r[k]),0);
+  const oTot = oSum('rc') + oSum('rm') + oSum('up');
+  /* workbook-style lines that hold a payment AND a collection on the same row */
+  const mixed = DB.ledger.filter(r => r.d === d && isFL(r) && isExpense(r) && hasIn(r));
+  const mTot = mixed.reduce((s,r)=>s+num(r.rc)+num(r.rm)+num(r.up),0);
+  const v = k => e && num(e[k]) ? num(e[k]) : '';
+  openSheet(`
+    <h2>Collection</h2>
+    <div class="qday">${dLabel(d)}<small>${quickDayNote(d)}</small></div>
+    ${qInput('q_rc','Restaurant cash',v('rc'))}
+    ${qInput('q_rm','Room cash',v('rm'))}
+    ${qInput('q_up','UPI collection',v('up'))}
+    ${oTot || mTot ? `<div class="formula" style="margin:-4px 0 10px">This day already has ₹${money(oTot + mTot)} on
+      ${others.length + mixed.length} other line${others.length + mixed.length === 1 ? '' : 's'}. Those stay as they are — what you type here is added to them.</div>` : ''}
+    <div class="formula" style="margin:-4px 0 10px">Cash goes into the box; UPI is tracked beside it. ${e ? 'Already entered figures are filled in — change any of them, or clear one to remove it.' : 'Fill in what you have now; the rest can be added later the same way.'}</div>
+    <button class="btn inn" id="q_save">${e ? 'Save' : 'Add collection'}</button>
+  `);
+  const f = $('#q_' + (focus || 'rc'));
+  if(f) setTimeout(() => { f.focus(); f.select && f.select(); }, 280);
+  $('#q_save').onclick = () => {
+    const rec = { rc:num($('#q_rc').value)||'', rm:num($('#q_rm').value)||'', up:num($('#q_up').value)||'' };
+    const inAmt = num(rec.rc) + num(rec.rm) + num(rec.up);
+    if(e){
+      const changed = ['rc','rm','up'].some(k => num(e[k]) !== num(rec[k]));
+      if(!changed){ closeSheet(); return; }
+      /* only ask when a figure already there is being changed or cleared */
+      const overwriting = ['rc','rm','up'].some(k => num(e[k]) && num(e[k]) !== num(rec[k]));
+      if(overwriting && !askEdit('collection')) return;
+      const before = snapshot(e);
+      Object.assign(e, rec);
+      const empty = !inAmt && (e.ph===''||e.ph===undefined||e.ph===null) && !isReset(e) && !num(e.oc);
+      if(empty){
+        logHist('deleted','Collection', e.ds || dLabel(d) + ' collection', num(before.rc)+num(before.rm)+num(before.up),
+          changeList(before, {}));
+        DB.ledger = DB.ledger.filter(x => x !== e);
+      } else {
+        logHist('edited','Collection', e.ds || dLabel(d) + ' collection', inAmt, changeList(before, snapshot(e)));
+      }
+    } else {
+      if(!inAmt){ toast('Enter an amount'); return; }
+      DB.ledger.push({id:uid(), d, co:'', uo:'', so:'', cat:'', ds:'', ph:'', ob:'', ...rec});
+      logHist('added','Collection', dLabel(d) + ' collection', inAmt,
+        [`Restaurant: ${showVal(rec.rc)}`, `Room: ${showVal(rec.rm)}`, `UPI: ${showVal(rec.up)}`]);
+    }
+    keepVisible(d);
+    queueSave(); closeSheet(); render();
+    toast('Collection saved for ' + dLabel(d));
+  };
+}
+
+/* ---- Breakfast: cash and UPI received ---- */
+const BF_QUICK_CAT = 'Counter sales';
+function quickBfast(focus){
+  const d = quickDay();
+  DB.bfast = DB.bfast || [];
+  /* the day's counter-sales line for each payment mode */
+  const pick = m => DB.bfast.filter(r => r.d === d && r.type === 'in' && (r.mode||'Cash') === m && r.cat === BF_QUICK_CAT);
+  const lines = { Cash: pick('Cash'), UPI: pick('UPI') };
+  const cur = { Cash: lines.Cash[lines.Cash.length-1] || null, UPI: lines.UPI[lines.UPI.length-1] || null };
+  const otherIn = DB.bfast.filter(r => r.d === d && r.type === 'in' && r !== cur.Cash && r !== cur.UPI);
+  const oTot = otherIn.reduce((s,r)=>s+num(r.amt),0);
+  const v = m => cur[m] && num(cur[m].amt) ? num(cur[m].amt) : '';
+  openSheet(`
+    <h2>Breakfast received</h2>
+    <div class="qday">${dLabel(d)}<small>${quickDayNote(d)}</small></div>
+    ${qInput('qb_Cash','Collected in cash',v('Cash'))}
+    ${qInput('qb_UPI','Collected by UPI',v('UPI'))}
+    ${oTot ? `<div class="formula" style="margin:-4px 0 10px">This day already has ₹${money(oTot)} on ${otherIn.length} other breakfast income line${otherIn.length===1?'':'s'}. Those stay as they are.</div>` : ''}
+    <div class="formula" style="margin:-4px 0 10px">Saved as “${BF_QUICK_CAT}”. Cash goes into the breakfast box; UPI is counted beside it.</div>
+    <button class="btn inn" id="qb_save">Save</button>
+  `);
+  const f = $('#qb_' + (focus || 'Cash'));
+  if(f) setTimeout(() => { f.focus(); f.select && f.select(); }, 280);
+  $('#qb_save').onclick = () => {
+    const want = { Cash: num($('#qb_Cash').value), UPI: num($('#qb_UPI').value) };
+    const overwriting = ['Cash','UPI'].some(m => cur[m] && num(cur[m].amt) && num(cur[m].amt) !== want[m]);
+    if(overwriting && !askEdit('breakfast entry')) return;
+    let did = 0;
+    ['Cash','UPI'].forEach(m => {
+      const e = cur[m], amt = want[m];
+      if(e){
+        if(num(e.amt) === amt) return;
+        const before = snapshot(e);
+        if(!amt){
+          logHist('deleted','Breakfast income', e.ds || BF_QUICK_CAT, num(e.amt), changeList(before, {}));
+          DB.bfast = DB.bfast.filter(x => x !== e);
+        } else {
+          e.amt = amt;
+          logHist('edited','Breakfast income', e.ds || BF_QUICK_CAT, amt, changeList(before, snapshot(e)));
+        }
+        did++;
+      } else if(amt){
+        const rec = { id:uid(), d, type:'in', cat:BF_QUICK_CAT, amt, mode:m, ds:'' };
+        DB.bfast.push(rec);
+        logHist('added','Breakfast income', BF_QUICK_CAT, amt, [`Date: ${d}`, `Category: ${BF_QUICK_CAT}`, `Paid by: ${m}`]);
+        did++;
+      }
+    });
+    if(!did){ closeSheet(); if(!want.Cash && !want.UPI) toast('Enter an amount'); return; }
+    keepVisible(d);
+    queueSave(); closeSheet(); render();
+    toast('Breakfast saved for ' + dLabel(d));
   };
 }
 
@@ -3308,6 +3450,12 @@ $('#btnCsvHallExp').onclick = () => csv(
   'hall-expenses.csv');
 $('#btnWbBackup').onclick = () => wbBackup();
 $('#btnWbRebuild').onclick = () => wbRebuildSheet();
+/* quick entry tiles — the day comes from the date filter */
+document.querySelectorAll('.stat.tap').forEach(el => {
+  const go = () => el.dataset.q ? quickCollection(el.dataset.q) : quickBfast(el.dataset.bq);
+  el.onclick = go;
+  el.onkeydown = ev => { if(ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); go(); } };
+});
 $('#btnExp').onclick = () => expenseForm();
 $('#btnCol').onclick = () => collectionForm();
 $('#btnOC').onclick = () => ownerCashForm();
