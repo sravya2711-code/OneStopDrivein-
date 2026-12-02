@@ -162,6 +162,11 @@ main{padding:14px 12px 0;max-width:620px;margin:0 auto}
 .splitline .l{display:flex;justify-content:space-between;gap:10px;font-size:13px}
 .splitline .l span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .splitline .l b{font-family:var(--fn);font-weight:600;font-size:13px;font-variant-numeric:tabular-nums}
+/* A category you can tap to see every bill inside it */
+button.splitline{display:block;width:calc(100% + 12px);text-align:left;margin:0 -6px 5px;padding:5px 6px;border-radius:9px}
+button.splitline:active{background:var(--field)}
+button.splitline .l b::after{content:" ›";color:var(--mute);font-weight:400}
+.cathint{font-family:var(--fn);font-size:10px;color:var(--mute);margin:0 0 9px;letter-spacing:.04em}
 
 /* ---------- buttons ---------- */
 .btn{display:flex;align-items:center;justify-content:center;gap:7px;height:46px;padding:0 18px;
@@ -297,7 +302,7 @@ body{overscroll-behavior-y:contain}
 
 <header>
   <div class="syncrow">
-    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v2dec-b</span></div>
+    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v2dec-d</span></div>
   </div>
   <div class="brandrow">
     <div class="brandbox">
@@ -322,12 +327,14 @@ body{overscroll-behavior-y:contain}
     <div class="grid">
       <div class="stat tap" data-q="rc" role="button" tabindex="0"><div class="k">Restaurant cash</div><div class="v in" id="s_rc">0</div><div class="tq">Tap to enter</div></div>
       <div class="stat tap" data-q="rm" role="button" tabindex="0"><div class="k">Room cash</div><div class="v in" id="s_rm">0</div><div class="tq">Tap to enter</div></div>
-      <div class="stat tap" data-q="up" role="button" tabindex="0"><div class="k">UPI collection</div><div class="v upi" id="s_up">0</div><div class="tq">Tap to enter</div></div>
-      <div class="stat"><div class="k">Total collected</div><div class="v in" id="s_tin">0</div></div>
+      <div class="stat tap" data-q="up" role="button" tabindex="0"><div class="k">Restaurant UPI</div><div class="v upi" id="s_up">0</div><div class="tq">Tap to enter</div></div>
+      <div class="stat tap" data-q="ru" role="button" tabindex="0"><div class="k">Room UPI</div><div class="v upi" id="s_ru">0</div><div class="tq">Tap to enter</div></div>
+      <div class="stat wide"><div class="k">Total collected</div><div class="v in" id="s_tin">0</div></div>
       <div class="stat"><div class="k">Spent in cash</div><div class="v out" id="s_co">0</div></div>
       <div class="stat"><div class="k">Spent by UPI</div><div class="v out" id="s_uo">0</div></div>
       <div class="stat" id="s_soBox" style="display:none"><div class="k">Spent from self cash</div><div class="v out" id="s_so">0</div></div>
       <div class="stat wide"><div class="k">Total spent</div><div class="v out" id="s_out">0</div></div>
+      <div class="stat wide" id="s_ownBox" style="display:none"><div class="k">Taken by owner — not expenditure</div><div class="v" id="s_own" style="color:var(--hall)">0</div></div>
       <div class="stat wide" id="s_ocBox" style="display:none"><div class="k">Cash given by you — into the box, not income</div><div class="v" id="s_oc" style="color:var(--hall)">0</div></div>
       <div class="stat"><div class="k" id="s_openK">Opening cash</div><div class="v" id="s_open">0</div></div>
       <div class="stat"><div class="k" id="s_closeK">Closing cash</div><div class="v" id="s_close">0</div></div>
@@ -360,6 +367,10 @@ body{overscroll-behavior-y:contain}
     <div class="secttl">Expense entries</div>
     <div id="fxList"></div>
     <div class="btnrow"><button class="btn ghost" id="btnCsvFx">Export food and lodge expenses CSV</button></div>
+
+    <div class="secttl">Taken by owner</div>
+    <div class="sub" style="margin:-3px 4px 8px">Bills in the Owner category. Cash taken from the box still lowers the closing cash, but none of it is counted as expenditure.</div>
+    <div id="ownList"></div>
 
     <div class="secttl">Cash given to manager</div>
     <div class="sub" style="margin:-3px 4px 8px">Cash you handed over for expenses and salaries in this period. It is in the box, but never counted as takings.</div>
@@ -699,7 +710,7 @@ function toast(msg){
 /* ══════════ HISTORY — every add, edit and delete is kept ══════════ */
 const FIELD_LABEL = {
   d:'Date', d2:'Ends on', amt:'Amount', co:'Cash paid out', uo:'UPI paid out',
-  rc:'Restaurant cash', rm:'Room cash', up:'UPI collection', ph:'Counted cash',
+  rc:'Restaurant cash', rm:'Room cash', up:'Restaurant UPI', ru:'Room UPI', ph:'Counted cash',
   ob:'Counted opening', ds:'Details', cat:'Category', mode:'Paid by', pm:'Paid by',
   ev:'Event', type:'Type', emp:'Person', g:'Advance given', r:'Recovered',
   hall:'Hall', slot:'Session', occ:'Occasion', cust:'Customer', ph2:'Phone',
@@ -860,7 +871,8 @@ function rangeLabel(){
 /* Totals for whatever period is on screen. Cash and UPI are kept apart:
    only cash touches the box, so only cash out moves the closing balance. */
 function totals(){
-  const t = {rc:0,rm:0,up:0,co:0,uo:0,so:0,fxN:0,oc:0,ocN:0,     // food and lodge only
+  const t = {rc:0,rm:0,up:0,ru:0,co:0,uo:0,so:0,fxN:0,oc:0,ocN:0,     // food and lodge only
+             own:0,ownCo:0,ownN:0,                     // owner category — not expenditure
              hTapeIn:0,hTapeOut:0,                     // hall lines, totalled on the Hall tab
              aTapeOut:0,                               // asset lines, totalled on the Assets tab
              hallExp:0,hallInc:0,hallExpOff:0,hallIncOff:0,hallExpN:0,
@@ -875,13 +887,17 @@ function totals(){
      box true, but they are NOT food and lodge money, so they stay out of these
      totals and are reported on the Hall tab instead. */
   DB.ledger.forEach(r => { if(!inRange(r.d)) return;
-    if(r.hall){ t.hTapeIn  += num(r.rc)+num(r.rm)+num(r.up);
+    if(r.hall){ t.hTapeIn  += num(r.rc)+num(r.rm)+num(r.up)+num(r.ru);
                 t.hTapeOut += num(r.co)+num(r.uo); return; }
     if(r.asset){ t.aTapeOut += num(r.co)+num(r.uo); return; }
-    t.rc+=num(r.rc); t.rm+=num(r.rm); t.up+=num(r.up); t.co+=num(r.co); t.uo+=num(r.uo);
-    t.so+=num(r.so);
+    t.rc+=num(r.rc); t.rm+=num(r.rm); t.up+=num(r.up); t.ru+=num(r.ru);
     if(num(r.oc)){ t.oc+=num(r.oc); t.ocN++; }
-    if(num(r.co)>0 || num(r.uo)>0 || num(r.so)>0) t.fxN++; });
+    const paid = num(r.co)+num(r.uo)+num(r.so);
+    if(!paid) return;
+    /* Owner category: taken by you, not spent by the business. Cash still left
+       the box (ownCo), so the closing figure moves, but it is no expenditure. */
+    if(isOwner(r)){ t.own += paid; t.ownCo += num(r.co); t.ownN++; return; }
+    t.co+=num(r.co); t.uo+=num(r.uo); t.so+=num(r.so); t.fxN++; });
   DB.hall.forEach(r => { if(!inRange(r.d)) return;
     if(r.type==='count') return;                 // a counted figure is not income or spending
     const a = num(r.amt), m = r.mode;
@@ -899,7 +915,8 @@ function totals(){
       if(m==='Self') t.bfExpSelf += a; else if(m==='Cash') t.bfExpCash += a; } });
   t.bfNet = t.bfInc - t.bfExp;
   t.cashIn = t.rc + t.rm;          // what the box took in, food and lodge only
-  t.collected = t.cashIn + t.up;   // cash plus UPI
+  t.upi = t.up + t.ru;             // restaurant UPI plus room UPI
+  t.collected = t.cashIn + t.upi;  // cash plus UPI
   t.spent = t.co + t.uo + t.so;    // cash plus UPI plus self cash
   t.net = t.collected - t.spent;
   t.hallNet = t.hallInc - t.hallExp;
@@ -1032,29 +1049,85 @@ const payLabel = r => num(r.uo) ? 'UPI' : num(r.so) ? 'Self cash' : 'Cash';
 /* Self cash (so) — money paid out of your own pocket, never out of the box. It is
    a real expense and counts in every expenditure figure, but it does not appear in
    walkRun or chain, so the closing balance is untouched. */
+/* Bills in an owner category ("Owner drawings", or any category with "owner" in
+   its name) are money you took, not money the business spent. They still come
+   out of the box, but they are kept out of every expenditure figure. */
+const isOwner = r => /owner/i.test(r.cat || '');
 const fxRows = () => DB.ledger
-  .filter(r => inRange(r.d) && isFL(r) && (num(r.co)>0 || num(r.uo)>0 || num(r.so)>0))
+  .filter(r => inRange(r.d) && isFL(r) && !isOwner(r) && (num(r.co)>0 || num(r.uo)>0 || num(r.so)>0))
+  .sort((a,b)=>(b.d||'').localeCompare(a.d||''));
+const ownRows = () => DB.ledger
+  .filter(r => inRange(r.d) && isFL(r) && isOwner(r) && (num(r.co)>0 || num(r.uo)>0 || num(r.so)>0))
   .sort((a,b)=>(b.d||'').localeCompare(a.d||''));
 
 /* The collection lines for the period — anything with money coming in.
    A line that is only a counted-cash check still shows, so it can be removed. */
 const colRows = () => DB.ledger
   .filter(r => inRange(r.d) && isFL(r) &&
-    (num(r.rc)>0 || num(r.rm)>0 || num(r.up)>0 ||
+    (num(r.rc)>0 || num(r.rm)>0 || num(r.up)>0 || num(r.ru)>0 ||
      (r.ph!=='' && r.ph!==undefined && r.ph!==null) ||
      (r.ob!=='' && r.ob!==undefined && r.ob!==null)))
   .sort((a,b)=>(b.d||'').localeCompare(a.d||''));
 
 /* Category bars, used by every tab so the tabs look and read the same. */
-function barSplit(obj, colour, empty){
+/* Pass a key ('fl', 'hall', 'bf', 'asset') and every category becomes a button
+   that opens the bills inside it. */
+function barSplit(obj, colour, empty, key){
   const list = Object.entries(obj).sort((a,b)=>b[1]-a[1]);
   if(!list.length) return `<div class="empty" style="padding:14px"><b>Nothing in this period</b>${empty||'Add an entry and the split appears here.'}</div>`;
   const max = list[0][1] || 1;
-  return list.map(([c,v])=>`<div class="splitline">
+  const tag = key ? 'button' : 'div';
+  return (key ? `<div class="cathint">Tap a category to see its bills</div>` : '')
+    + list.map(([c,v])=>`<${tag} class="splitline"${key ? ` type="button" data-catkey="${key}" data-cat="${encodeURIComponent(c)}"` : ''}>
       <div class="l"><span>${c}</span><b>₹${money(v)}</b></div>
       <div class="catbar"><i style="width:${Math.max(4,v/max*100)}%;background:${colour}"></i></div>
-    </div>`).join('');
+    </${tag}>`).join('');
 }
+
+/* ══════════ BILLS IN ONE CATEGORY ══════════
+   Every entry behind a category bar, for the period on screen. Tap one to open it. */
+function catBills(key, cat){
+  const amtFL = r => num(r.co) + num(r.uo) + num(r.so);
+  let rows = [], open, sub, amt;
+  if(key === 'fl'){
+    rows = fxRows().filter(r => (r.cat || 'Not categorised') === cat);
+    amt = amtFL; open = editLine;
+    sub = r => `${dLabel(r.d)} · ${payLabel(r)}`;
+  } else if(key === 'hall'){
+    rows = DB.hall.filter(r => inRange(r.d) && r.type !== 'in' && !isCount(r) && (r.cat || 'Other') === cat);
+    amt = r => num(r.amt); open = hallForm;
+    sub = r => `${dLabel(r.d)} · ${r.mode || 'Cash'}${r.ev ? ' · ' + r.ev : ''}`;
+  } else if(key === 'bf'){
+    rows = (DB.bfast||[]).filter(r => inRange(r.d) && r.type === 'out' && (r.cat || 'Other') === cat);
+    amt = r => num(r.amt); open = bfForm;
+    sub = r => `${dLabel(r.d)} · ${r.mode || 'Cash'}`;
+  } else if(key === 'asset'){
+    rows = (DB.assets||[]).filter(r => inRange(r.d) && (r.cat || 'Other assets') === cat);
+    amt = r => num(r.amt); open = assetForm;
+    sub = r => `${dLabel(r.d)} · ${r.mode || 'Cash'}${r.loc ? ' · ' + r.loc : ''}${r.vendor ? ' · ' + r.vendor : ''}`;
+  } else return;
+  rows = rows.slice().sort((a,b) => (b.d||'').localeCompare(a.d||''));
+  const tot = rows.reduce((s,r) => s + amt(r), 0);
+  openSheet(`
+    <h2>${cat}</h2>
+    <p class="note">${rangeLabel()} · ${rows.length} bill${rows.length===1?'':'s'}. Tap one to change or delete it.</p>
+    <div class="callout"><div class="cr"><span class="ck">Total in this category</span>
+      <span class="cv" style="color:var(--out)">₹${money(tot)}</span></div></div>
+    ${rows.length ? rows.map(r => `
+      <button class="row" data-billid="${r.id}">
+        <div class="m"><div class="t">${r.ds || r.cat || 'Payment'}</div>
+          <div class="s wrap">${sub(r)}</div></div>
+        <div class="a" style="color:var(--out)">−₹${money(amt(r))}</div>
+      </button>`).join('')
+      : `<div class="empty"><b>No bills</b>Nothing in this category for the period.</div>`}
+  `);
+  document.querySelectorAll('#sheetBody [data-billid]').forEach(b =>
+    b.onclick = () => open(b.dataset.billid));
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-catkey]');
+  if(b) catBills(b.dataset.catkey, decodeURIComponent(b.dataset.cat));
+});
 
 /* ══════════ FILTER BAR ══════════ */
 const PRESETS = [['today','Today'],['yest','Yesterday'],['week','Last 7 days'],
@@ -1384,7 +1457,10 @@ function collectionForm(id){
       <div class="f"><label for="y_rc">Restaurant cash</label><input type="number" inputmode="numeric" id="y_rc" value="${v('rc')}" placeholder="0"></div>
       <div class="f"><label for="y_rm">Room cash</label><input type="number" inputmode="numeric" id="y_rm" value="${v('rm')}" placeholder="0"></div>
     </div>
-    <div class="f"><label for="y_up">UPI collection</label><input type="number" inputmode="numeric" id="y_up" value="${v('up')}" placeholder="0"></div>
+    <div class="f2">
+      <div class="f"><label for="y_up">Restaurant UPI</label><input type="number" inputmode="numeric" id="y_up" value="${v('up')}" placeholder="0"></div>
+      <div class="f"><label for="y_ru">Room UPI</label><input type="number" inputmode="numeric" id="y_ru" value="${v('ru')}" placeholder="0"></div>
+    </div>
     <div class="f"><label for="y_ds">Note</label><input type="text" id="y_ds" value="${(v('ds')+'').replace(/"/g,'&quot;')}" placeholder="optional"></div>
     <div class="f"><label for="y_ph">Counted cash in the box</label><input type="number" inputmode="numeric" id="y_ph" value="${v('ph')}" placeholder="optional — checks the closing figure"></div>
     <div class="chk">
@@ -1444,7 +1520,7 @@ function collectionForm(id){
   $('#y_d').onchange = dq; dq();
   $('#y_save').onclick = () => {
     const rec = { d:$('#y_d').value, rc:num($('#y_rc').value)||'', rm:num($('#y_rm').value)||'',
-      up:num($('#y_up').value)||'', ds:$('#y_ds').value.trim(),
+      up:num($('#y_up').value)||'', ru:num($('#y_ru').value)||'', ds:$('#y_ds').value.trim(),
       ph:$('#y_ph').value===''?'':num($('#y_ph').value),
       ob: '' };
     if(chk.checked){
@@ -1453,9 +1529,9 @@ function collectionForm(id){
         ? openingFromClosing(typed, rec.d, id, {rc:rec.rc, rm:rec.rm, co:0})
         : typed;
     }
-    if(!rec.rc && !rec.rm && !rec.up && rec.ph==='' && rec.ob===''){
+    if(!rec.rc && !rec.rm && !rec.up && !rec.ru && rec.ph==='' && rec.ob===''){
       toast('Enter what came in, or set a counted figure'); return; }
-    const inAmt = num(rec.rc) + num(rec.rm) + num(rec.up);
+    const inAmt = num(rec.rc) + num(rec.rm) + num(rec.up) + num(rec.ru);
     if(e){
       if(!askEdit('collection')) return;
       const before = snapshot(e);
@@ -1465,7 +1541,8 @@ function collectionForm(id){
     } else {
       DB.ledger.push({id:uid(), co:'', uo:'', cat:'', ...rec});
       logHist('added','Collection', rec.ds || dLabel(rec.d) + ' collection', inAmt,
-        [`Restaurant: ${showVal(rec.rc)}`, `Room: ${showVal(rec.rm)}`, `UPI: ${showVal(rec.up)}`]);
+        [`Restaurant: ${showVal(rec.rc)}`, `Room: ${showVal(rec.rm)}`,
+         `Restaurant UPI: ${showVal(rec.up)}`, `Room UPI: ${showVal(rec.ru)}`]);
     }
     const widened = keepVisible(rec.d);
     queueSave(); closeSheet(); render();
@@ -1546,7 +1623,7 @@ function del(id, what){
   if(!r) return;
   if(!askDelete(what, 'The running cash on every line below it will shift.')) return;
   const before = snapshot(r);
-  const amt = num(r.co)+num(r.uo)+num(r.so) || num(r.rc)+num(r.rm)+num(r.up) || num(r.oc);
+  const amt = num(r.co)+num(r.uo)+num(r.so) || num(r.rc)+num(r.rm)+num(r.up)+num(r.ru) || num(r.oc);
   logHist('deleted', what.charAt(0).toUpperCase()+what.slice(1),
     r.ds || r.cat || dLabel(r.d), amt, changeList(before, {}));
   DB.ledger = DB.ledger.filter(x=>x.id!==id);
@@ -1556,7 +1633,7 @@ function del(id, what){
   queueSave(); closeSheet(); render(); toast('Deleted — kept in History');
 }
 const isExpense = r => num(r.co) > 0 || num(r.uo) > 0 || num(r.so) > 0;
-const hasIn = r => num(r.rc) > 0 || num(r.rm) > 0 || num(r.up) > 0;
+const hasIn = r => num(r.rc) > 0 || num(r.rm) > 0 || num(r.up) > 0 || num(r.ru) > 0;
 /* Some workbook lines carry a collection AND a payment on the same row.
    Opening the wrong form on those would wipe the other half, so ask first. */
 const editLine = id => {
@@ -1568,7 +1645,7 @@ const editLine = id => {
       <h2>This line has both</h2>
       <p class="note">${dLabel(r.d)} — money came in and money went out on the same line. Which side do you want to open?</p>
       <button class="btn out" id="p_exp" style="margin-bottom:9px">− Payment · ₹${money(num(r.co)+num(r.uo)+num(r.so))}${r.ds?' · '+r.ds:''}</button>
-      <button class="btn inn" id="p_col" style="margin-bottom:9px">+ Collection · ₹${money(num(r.rc)+num(r.rm)+num(r.up))}</button>
+      <button class="btn inn" id="p_col" style="margin-bottom:9px">+ Collection · ₹${money(num(r.rc)+num(r.rm)+num(r.up)+num(r.ru))}</button>
       <button class="btn danger" id="p_del">Delete the whole line</button>
     `);
     $('#p_exp').onclick = () => expenseForm(id);
@@ -1870,17 +1947,18 @@ function quickCollection(focus){
   const e = lines.length ? lines[lines.length-1] : null;
   const others = lines.filter(r => r !== e);
   const oSum = k => others.reduce((s,r)=>s+num(r[k]),0);
-  const oTot = oSum('rc') + oSum('rm') + oSum('up');
+  const oTot = oSum('rc') + oSum('rm') + oSum('up') + oSum('ru');
   /* workbook-style lines that hold a payment AND a collection on the same row */
   const mixed = DB.ledger.filter(r => r.d === d && isFL(r) && isExpense(r) && hasIn(r));
-  const mTot = mixed.reduce((s,r)=>s+num(r.rc)+num(r.rm)+num(r.up),0);
+  const mTot = mixed.reduce((s,r)=>s+num(r.rc)+num(r.rm)+num(r.up)+num(r.ru),0);
   const v = k => e && num(e[k]) ? num(e[k]) : '';
   openSheet(`
     <h2>Collection</h2>
     <div class="qday">${dLabel(d)}<small>${quickDayNote(d)}</small></div>
     ${qInput('q_rc','Restaurant cash',v('rc'))}
     ${qInput('q_rm','Room cash',v('rm'))}
-    ${qInput('q_up','UPI collection',v('up'))}
+    ${qInput('q_up','Restaurant UPI',v('up'))}
+    ${qInput('q_ru','Room UPI',v('ru'))}
     ${oTot || mTot ? `<div class="formula" style="margin:-4px 0 10px">This day already has ₹${money(oTot + mTot)} on
       ${others.length + mixed.length} other line${others.length + mixed.length === 1 ? '' : 's'}. Those stay as they are — what you type here is added to them.</div>` : ''}
     <div class="formula" style="margin:-4px 0 10px">Cash goes into the box; UPI is tracked beside it. ${e ? 'Already entered figures are filled in — change any of them, or clear one to remove it.' : 'Fill in what you have now; the rest can be added later the same way.'}</div>
@@ -1889,19 +1967,20 @@ function quickCollection(focus){
   const f = $('#q_' + (focus || 'rc'));
   if(f) setTimeout(() => { f.focus(); f.select && f.select(); }, 280);
   $('#q_save').onclick = () => {
-    const rec = { rc:num($('#q_rc').value)||'', rm:num($('#q_rm').value)||'', up:num($('#q_up').value)||'' };
-    const inAmt = num(rec.rc) + num(rec.rm) + num(rec.up);
+    const rec = { rc:num($('#q_rc').value)||'', rm:num($('#q_rm').value)||'',
+                  up:num($('#q_up').value)||'', ru:num($('#q_ru').value)||'' };
+    const inAmt = num(rec.rc) + num(rec.rm) + num(rec.up) + num(rec.ru);
     if(e){
-      const changed = ['rc','rm','up'].some(k => num(e[k]) !== num(rec[k]));
+      const changed = ['rc','rm','up','ru'].some(k => num(e[k]) !== num(rec[k]));
       if(!changed){ closeSheet(); return; }
       /* only ask when a figure already there is being changed or cleared */
-      const overwriting = ['rc','rm','up'].some(k => num(e[k]) && num(e[k]) !== num(rec[k]));
+      const overwriting = ['rc','rm','up','ru'].some(k => num(e[k]) && num(e[k]) !== num(rec[k]));
       if(overwriting && !askEdit('collection')) return;
       const before = snapshot(e);
       Object.assign(e, rec);
       const empty = !inAmt && (e.ph===''||e.ph===undefined||e.ph===null) && !isReset(e) && !num(e.oc);
       if(empty){
-        logHist('deleted','Collection', e.ds || dLabel(d) + ' collection', num(before.rc)+num(before.rm)+num(before.up),
+        logHist('deleted','Collection', e.ds || dLabel(d) + ' collection', num(before.rc)+num(before.rm)+num(before.up)+num(before.ru),
           changeList(before, {}));
         DB.ledger = DB.ledger.filter(x => x !== e);
       } else {
@@ -1911,7 +1990,8 @@ function quickCollection(focus){
       if(!inAmt){ toast('Enter an amount'); return; }
       DB.ledger.push({id:uid(), d, co:'', uo:'', so:'', cat:'', ds:'', ph:'', ob:'', ...rec});
       logHist('added','Collection', dLabel(d) + ' collection', inAmt,
-        [`Restaurant: ${showVal(rec.rc)}`, `Room: ${showVal(rec.rm)}`, `UPI: ${showVal(rec.up)}`]);
+        [`Restaurant: ${showVal(rec.rc)}`, `Room: ${showVal(rec.rm)}`,
+         `Restaurant UPI: ${showVal(rec.up)}`, `Room UPI: ${showVal(rec.ru)}`]);
     }
     keepVisible(d);
     queueSave(); closeSheet(); render();
@@ -2500,7 +2580,7 @@ function renderAssets(){
   const cats = {}, locs = {};
   rows.forEach(r => { const c = r.cat||'Other assets', l = r.loc||'Other';
     cats[c] = (cats[c]||0) + num(r.amt); locs[l] = (locs[l]||0) + num(r.amt); });
-  $('#as_cats').innerHTML = split(cats, '#2C4C5E');
+  $('#as_cats').innerHTML = barSplit(cats, '#2C4C5E', 'Add an asset and the split appears here.', 'asset');
   $('#as_locs').innerHTML = split(locs, 'var(--hall)');
 
   /* The list is the asset register, so it shows every asset ever bought, newest
@@ -2681,6 +2761,7 @@ function renderOneStop(){
   $('#s_rc').textContent  = '₹'+money(t.rc);
   $('#s_rm').textContent  = '₹'+money(t.rm);
   $('#s_up').textContent  = '₹'+money(t.up);
+  $('#s_ru').textContent  = '₹'+money(t.ru);
   $('#s_tin').textContent = '₹'+money(t.collected);
   $('#s_co').textContent  = '₹'+money(t.co);
   $('#s_uo').textContent  = '₹'+money(t.uo);
@@ -2688,6 +2769,8 @@ function renderOneStop(){
   $('#s_soBox').style.display = t.so ? '' : 'none';
   $('#s_out').textContent = '₹'+money(t.spent);
   $('#s_oc').textContent  = '₹'+money(t.oc);
+  $('#s_own').textContent = '₹'+money(t.own);
+  $('#s_ownBox').style.display = t.own ? '' : 'none';
   $('#s_ocBox').style.display = t.oc ? '' : 'none';
 
   /* Hall and asset money is no longer mixed into this box at all, so there is
@@ -2710,9 +2793,9 @@ function renderOneStop(){
   $('#s_close').style.color  = closeAt === foodNow ? 'var(--ink)' : 'var(--upi)';
 
   /* If the sum does not come out, a fresh count inside the period reset the box. */
-  const moved = openAt + t.cashIn + t.oc - t.co;
+  const moved = openAt + t.cashIn + t.oc - t.co - t.ownCo;
   $('#s_chain').innerHTML = moved === closeAt
-    ? `₹${money(openAt)} opening + ₹${money(t.cashIn)} cash in${t.oc ? ` + ₹${money(t.oc)} cash given by you` : ''} − ₹${money(t.co)} cash out = <b>₹${money(closeAt)}</b>.
+    ? `₹${money(openAt)} opening + ₹${money(t.cashIn)} cash in${t.oc ? ` + ₹${money(t.oc)} cash given by you` : ''} − ₹${money(t.co)} cash out${t.ownCo ? ` − ₹${money(t.ownCo)} taken by owner` : ''} = <b>₹${money(closeAt)}</b>.
        Both are the running balance of the food and lodge box, not what ${RANGE.from===RANGE.to?'the day':'the period'} earned.`
     : (() => { const rs = chain().filter(x => x.reset && inRange(x.r.d));
         const last = rs.length ? rs[rs.length-1] : null;
@@ -2743,7 +2826,7 @@ function renderOneStop(){
   const fxCats = {};
   fx.forEach(r => { const k = r.cat || 'Not categorised';
     fxCats[k] = (fxCats[k]||0) + num(r.co) + num(r.uo) + num(r.so); });
-  $('#fx_cats').innerHTML = barSplit(fxCats, '#2C4C5E', 'Categories appear once money goes out.');
+  $('#fx_cats').innerHTML = barSplit(fxCats, '#2C4C5E', 'Categories appear once money goes out.', 'fl');
 
   $('#fxList').innerHTML = fx.length ? fx.map(r=>`
     <button class="row" data-id="${r.id}">
@@ -2753,6 +2836,21 @@ function renderOneStop(){
     </button>`).join('')
     : `<div class="empty"><b>Nothing spent in this period</b>Use “− Expense” to record a food or lodge payment.</div>`;
   document.querySelectorAll('#fxList .row').forEach(b => b.onclick = () => editLine(b.dataset.id));
+
+  /* ---- taken by owner — not expenditure ---- */
+  const ow = ownRows();
+  $('#ownList').innerHTML = ow.length
+    ? `<div class="callout"><div class="cr"><span class="ck">Taken in ${RANGE.from===RANGE.to?'the day':'this period'}</span>
+         <span class="cv" style="color:var(--hall)">₹${money(t.own)}</span></div>
+         <small>${ow.length} bill${ow.length===1?'':'s'}${t.ownCo ? ` · ₹${money(t.ownCo)} of it came out of the box` : ''}. Not in Total spent.</small></div>`
+      + ow.map(r=>`
+    <button class="row" data-id="${r.id}">
+      <div class="m"><div class="t">${r.ds || r.cat}</div>
+        <div class="s wrap">${dLabel(r.d)} · ${r.cat} · ${payLabel(r)}</div></div>
+      <div class="a" style="color:var(--hall)">−₹${money(num(r.co)+num(r.uo)+num(r.so))}</div>
+    </button>`).join('')
+    : `<div class="empty"><b>Nothing taken by owner in this period</b>Record it as “− Expense” with the category Owner drawings.</div>`;
+  document.querySelectorAll('#ownList .row').forEach(b => b.onclick = () => editLine(b.dataset.id));
 
   /* ---- cash given to the manager ---- */
   const oc = DB.ledger.filter(r => inRange(r.d) && isFL(r) && num(r.oc) > 0)
@@ -2782,11 +2880,12 @@ function renderOneStop(){
   /* ---- collection entries ---- */
   const cl = colRows();
   $('#colList').innerHTML = cl.length ? cl.map(r=>{
-    const got = num(r.rc)+num(r.rm)+num(r.up);
+    const got = num(r.rc)+num(r.rm)+num(r.up)+num(r.ru);
     const legs = [];
     if(num(r.rc)) legs.push('Rest ₹'+money(r.rc));
     if(num(r.rm)) legs.push('Room ₹'+money(r.rm));
-    if(num(r.up)) legs.push('UPI ₹'+money(r.up));
+    if(num(r.up)) legs.push('Rest UPI ₹'+money(r.up));
+    if(num(r.ru)) legs.push('Room UPI ₹'+money(r.ru));
     if(r.ph!=='' && r.ph!==undefined && r.ph!==null) legs.push('counted ₹'+money(r.ph));
     if(r.ob!=='' && r.ob!==undefined && r.ob!==null) legs.push('fresh count');
     return `<button class="row" data-id="${r.id}">
@@ -2814,7 +2913,7 @@ function renderOneStop(){
   }
   $('#tape').innerHTML = days.slice(0,400).map(([d,items]) => {
     const cin  = items.reduce((s,x)=>s+x.cashIn+x.oc,0);
-    const upin = items.reduce((s,x)=>s+num(x.r.up),0);
+    const upin = items.reduce((s,x)=>s+num(x.r.up)+num(x.r.ru),0);
     /* Only the cash figure is shown here, because the opening and closing strips
        directly below move by exactly this much. UPI and self cash are on the
        expense card and in Total spent, but they never came out of the box. */
@@ -3049,7 +3148,7 @@ function wbRebuild(keepNewer){
 
 function stripHTML(x){
   const r = x.r, cash = num(r.co), upiOut = num(r.uo), selfOut = num(r.so),
-        cin = x.cashIn, upin = num(r.up);
+        cin = x.cashIn, upin = num(r.up) + num(r.ru);
   const given = num(r.oc);
   const spent = cash + upiOut + selfOut, got = cin + upin + given;
   const cls = x.reset ? 'reset' : (spent ? 'hasout' : (got ? 'hasin' : ''));
@@ -3061,13 +3160,15 @@ function stripHTML(x){
   const legs = [];
   if(num(r.rc)) legs.push(`<span class="leg i">Rest ${money(r.rc)}</span>`);
   if(num(r.rm)) legs.push(`<span class="leg i">Room ${money(r.rm)}</span>`);
-  if(upin)      legs.push(`<span class="leg u">UPI in ${money(upin)}</span>`);
+  if(num(r.up)) legs.push(`<span class="leg u">Rest UPI ${money(r.up)}</span>`);
+  if(num(r.ru)) legs.push(`<span class="leg u">Room UPI ${money(r.ru)}</span>`);
   if(given)     legs.push(`<span class="leg g">Given by you — not income</span>`);
   if(given && r.cat) legs.push(`<span class="leg c">${r.cat}</span>`);
   if(upiOut)    legs.push(`<span class="leg u">Paid by UPI</span>`);
   if(cash)      legs.push(`<span class="leg o">Paid in cash</span>`);
   if(selfOut)   legs.push(`<span class="leg g">Self cash — box untouched</span>`);
   if(r.cat && spent) legs.push(`<span class="leg c">${r.cat}</span>`);
+  if(spent && isOwner(r)) legs.push(`<span class="leg g">Owner — not expenditure</span>`);
   if(r.hall)    legs.push(`<span class="leg g">Hall</span>`);
   if(x.reset)   legs.push(`<span class="leg g">Fresh count</span>`);
   const diff = x.diff===null ? '' :
@@ -3175,7 +3276,7 @@ function renderHall(){
   const cats = {};
   DB.hall.filter(r=>inRange(r.d) && r.type!=='in')
          .forEach(r => cats[r.cat||'Other'] = (cats[r.cat||'Other']||0) + num(r.amt));
-  $('#h_cats').innerHTML = barSplit(cats, 'var(--hall)', 'Add a hall expense and the split appears here.');
+  $('#h_cats').innerHTML = barSplit(cats, 'var(--hall)', 'Add a hall expense and the split appears here.', 'hall');
 
   const rows = DB.hall.filter(r=>inRange(r.d) && !isCount(r)).sort((a,b)=>(b.d||'').localeCompare(a.d||''));
   const line = r => `
@@ -3237,7 +3338,7 @@ function renderBfast(){
   const cats = {};
   (DB.bfast||[]).filter(r=>inRange(r.d) && r.type==='out')
     .forEach(r => cats[r.cat||'Other'] = (cats[r.cat||'Other']||0) + num(r.amt));
-  $('#bf_cats').innerHTML = barSplit(cats, 'var(--out)', 'Add a breakfast expense and the split appears here.');
+  $('#bf_cats').innerHTML = barSplit(cats, 'var(--out)', 'Add a breakfast expense and the split appears here.', 'bf');
 
   const rows = (DB.bfast||[]).filter(r=>inRange(r.d) && !isCount(r))
     .sort((a,b)=>(b.d||'').localeCompare(a.d||''));
@@ -3291,12 +3392,14 @@ function renderReport(){
     <div class="grid">
       <div class="stat"><div class="k">Restaurant cash</div><div class="v in">₹${money(t.rc)}</div></div>
       <div class="stat"><div class="k">Room cash</div><div class="v in">₹${money(t.rm)}</div></div>
-      <div class="stat"><div class="k">UPI collection</div><div class="v upi">₹${money(t.up)}</div></div>
-      <div class="stat"><div class="k">Total collected</div><div class="v in">₹${money(t.collected)}</div></div>
+      <div class="stat"><div class="k">Restaurant UPI</div><div class="v upi">₹${money(t.up)}</div></div>
+      <div class="stat"><div class="k">Room UPI</div><div class="v upi">₹${money(t.ru)}</div></div>
+      <div class="stat wide"><div class="k">Total collected</div><div class="v in">₹${money(t.collected)}</div></div>
       <div class="stat"><div class="k">Spent in cash</div><div class="v out">₹${money(t.co)}</div></div>
       <div class="stat"><div class="k">Spent by UPI</div><div class="v out">₹${money(t.uo)}</div></div>
       ${t.so ? `<div class="stat"><div class="k">Spent from self cash</div><div class="v out">₹${money(t.so)}</div></div>` : ''}
       <div class="stat"><div class="k">Total spent</div><div class="v out">₹${money(t.spent)}</div></div>
+      ${t.own ? `<div class="stat wide"><div class="k">Taken by owner (${t.ownN} bill${t.ownN===1?'':'s'}) — not expenditure</div><div class="v" style="color:var(--hall)">₹${money(t.own)}</div></div>` : ''}
       ${t.oc ? `<div class="stat wide"><div class="k">Cash given to manager (${t.ocN} time${t.ocN===1?'':'s'}) — not income</div><div class="v" style="color:var(--hall)">₹${money(t.oc)}</div></div>` : ''}
       <div class="stat wide"><div class="k">Collected − spent</div>
         <div class="v ${t.net<0?'out':'in'}">${t.net<0?'−':''}₹${money(Math.abs(t.net))}</div></div>
@@ -3360,8 +3463,7 @@ function renderReport(){
 
     <div class="secttl">Food and lodge spend by category</div>
     <div class="card">
-      ${ catTop.length ? splits(catTop, catMax, '#2C4C5E')
-        : '<div class="empty" style="padding:14px"><b>Nothing spent in this period</b>Categories appear once money goes out.</div>' }
+      ${ barSplit(cats, '#2C4C5E', 'Categories appear once money goes out.', 'fl') }
       ${ untagged ? `<button class="btn ghost" id="btnTag" style="margin-top:12px">Auto-tag ${untagged} older payment${untagged>1?'s':''}</button>` : '' }
     </div>
 
@@ -3388,9 +3490,12 @@ function dayReport(){
      straight off the hall lines instead of being filtered back out of the tape. */
   const h = DB.ledger.filter(r => r.hall && r.d === d).map(r => ({r}));
   if(!c.length && !h.length){ toast('Nothing recorded for today yet'); return; }
-  const f = c;
+  const all = c;
+  const f = all.filter(x => !isOwner(x.r) || !isExpense(x.r));   // owner bills reported on their own
+  const ownF = all.filter(x => isOwner(x.r) && isExpense(x.r));
   const sum = (arr,k) => arr.reduce((s,x)=>s+num(x.r[k]),0);
-  const rc = sum(f,'rc'), rm = sum(f,'rm'), up = sum(f,'up'), co = sum(f,'co'), uo = sum(f,'uo'),
+  const ownAmt = ownF.reduce((s,x)=>s+num(x.r.co)+num(x.r.uo)+num(x.r.so),0);
+  const rc = sum(f,'rc'), rm = sum(f,'rm'), up = sum(f,'up'), ru = sum(f,'ru'), co = sum(f,'co'), uo = sum(f,'uo'),
         so = sum(f,'so'), oc = sum(f,'oc');
   const list = arr => arr.filter(x=>num(x.r.co)>0||num(x.r.uo)>0||num(x.r.so)>0)
     .map(x=>`• ${x.r.ds||x.r.cat||'—'} — ₹${money(num(x.r.co)+num(x.r.uo)+num(x.r.so))}${
@@ -3403,11 +3508,13 @@ function dayReport(){
 FOOD & LODGE
 Restaurant cash: ₹${money(rc)}
 Room cash: ₹${money(rm)}
-UPI: ₹${money(up)}${oc ? `\nCash given to manager: ₹${money(oc)}` : ''}
+Restaurant UPI: ₹${money(up)}
+Room UPI: ₹${money(ru)}${oc ? `\nCash given to manager: ₹${money(oc)}` : ''}
 Cash paid out: ₹${money(co)}
 UPI paid out: ₹${money(uo)}${so ? `\nSelf cash paid out: ₹${money(so)}` : ''}
 Total spent: ₹${money(co+uo+so)}
 ${outs ? '\nPayments:\n'+outs+'\n' : ''}${
+ownAmt ? `\nTaken by owner (not expenditure): ₹${money(ownAmt)}\n${list(ownF)}\n` : ''}${
 hIn || hOut ? `\nFUNCTION HALL\nReceived: ₹${money(hIn)}\nExpense: ₹${money(hOut)}${
   list(h) ? '\n'+list(h) : ''}\n` : ''}
 Closing cash (food and lodge): ₹${money(c.length ? c[c.length-1].close : closingAsAt(d))}${
@@ -3425,8 +3532,8 @@ function csv(rows, name){
   setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
 $('#btnCsvLed').onclick = () => csv(
-  [['Date','Opening','Restaurant','Room','UPI','Total In','Cash Given By Owner','Cash Out','UPI Out','Self Cash Out','Paid by','Category','Description','Closing','Physical','Difference']]
-   .concat(chain().map(x=>[x.r.d,x.open,x.r.rc||'',x.r.rm||'',x.r.up||'',x.cashIn,x.r.oc||'',x.r.co||'',x.r.uo||'',x.r.so||'',x.r.pm||'',x.r.cat||'',x.r.ds||'',x.close,x.r.ph||'',x.diff??''])),
+  [['Date','Opening','Restaurant','Room','Restaurant UPI','Room UPI','Total In','Cash Given By Owner','Cash Out','UPI Out','Self Cash Out','Paid by','Category','Description','Closing','Physical','Difference']]
+   .concat(chain().map(x=>[x.r.d,x.open,x.r.rc||'',x.r.rm||'',x.r.up||'',x.r.ru||'',x.cashIn,x.r.oc||'',x.r.co||'',x.r.uo||'',x.r.so||'',x.r.pm||'',x.r.cat||'',x.r.ds||'',x.close,x.r.ph||'',x.diff??''])),
   'onestop-tape.csv');
 $('#btnCsvHall').onclick = () => csv(
   [['Date','Type','Category','Details','Event','Amount','Paid by','Counted opening']]
