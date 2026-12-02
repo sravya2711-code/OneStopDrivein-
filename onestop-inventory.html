@@ -1486,7 +1486,7 @@ function itemPack(it){ if (!it) return null; const pu = canonUnit(it.packUnit ||
 function isContainerUnit(base){ const b = canonUnit(base||''); return !!b && !unitFamily(b); }
 function unitOne(u){ const c = canonUnit(u||''); if (!c) return ''; if (/^(kg|g|L|ml)$/i.test(c)) return c; return c.length > 3 && /s$/i.test(c) ? c.slice(0, -1) : c; }
 function itemAltUnits(it){ const raw = (it && it.altUnits) || {}, out = {}; for (const [u, f] of Object.entries(raw)){ const c = canonUnit(u), n = Number(f); if (c && n > 0) out[c] = n; } return out; }
-function setItemAltUnit(it, unit, factor){ const c = canonUnit(unit), n = Number(factor); if (!c || !(n > 0)) return false; it.altUnits = it.altUnits || {}; it.altUnits[c] = r3(n); return true; }
+function setItemAltUnit(it, unit, factor){ const c = canonUnit(unit), n = Number(factor); if (!c || !(n > 0)) return false; it.altUnits = it.altUnits || {}; it.altUnits[c] = Math.round(n * 1e6) / 1e6; return true; }
 function altFactorFor(it, unit){ const alts = itemAltUnits(it), c = canonUnit(unit); if (alts[c]) return alts[c]; for (const [u, f] of Object.entries(alts)) if (u.toLowerCase() === String(c).toLowerCase()) return f; return null; }
 function unitIsKnownFor(it, unit){
   const base = canonUnit((it && it.unit) || ''), u = canonUnit(unit || ''); if (!u) return false;
@@ -3977,9 +3977,17 @@ function xlReview(){
       const box = $('#xlRows');
       box.addEventListener('change', e => { const w = e.target.closest('[data-rid]'); if (!w) return; const r = XL.rows.find(x => x.rid === w.dataset.rid), f = e.target.dataset.f;
         if (f === 'qty') r.qty = e.target.value === '' ? null : Number(e.target.value); if (f === 'price') r.price = e.target.value === '' ? null : Number(e.target.value);
+        if (f === 'baseQty'){ const v = e.target.value.trim(); if (v !== '' && !isNaN(Number(v)) && Number(v) >= 0){ r.qty = r3(Number(v)); r.unit = r.baseUnit; box.innerHTML = xlRowsHTML(); } return; }
         if (f === 'unit') r.unit = e.target.value; if (f === 'cat') r.category = e.target.value; if (f === 'pick' && e.target.value) xlMatch(r, e.target.value);
         if (['unit','pick'].includes(f)) box.innerHTML = xlRowsHTML(); });
       box.addEventListener('click', e => { const b = e.target.closest('button[data-x]'); if (!b) return; const r = XL.rows.find(x => x.rid === b.closest('[data-rid]').dataset.rid);
+        if (b.dataset.x === 'sameunit') r.unit = r.baseUnit;
+        if (b.dataset.x === 'teach'){ const w = b.closest('[data-rid]'), fw = Number(w.querySelector('[data-f=teach]').value), rv = Number(w.querySelector('[data-f=teachRev]').value);
+          const v = fw > 0 ? fw : rv > 0 ? 1 / rv : NaN; const it = state.inventoryItems[r.matchId];
+          if (!(v > 0) || !it){ toast('Type how many ' + r.baseUnit + ' are in one ' + unitOne(r.unit)); return; } setItemAltUnit(it, r.unit, v); toast(fw > 0 ? `✓ 1 ${unitOne(r.unit)} = ${fmtNum(v)} ${r.baseUnit} saved` : `✓ 1 ${unitOne(r.baseUnit)} = ${fmtNum(rv)} ${r.unit} saved`); }
+        if (b.dataset.x === 'switchunit'){ const it = state.inventoryItems[r.matchId]; if (!it) return;
+          if (qtyOf(it) > 0 && !confirm(`${it.name} now has ${fmtNum(qtyOf(it))} ${it.unit}. Switching it to ${r.unit} keeps that number but reads it as ${r.unit}. Fine if you'll count it fresh. Continue?`)) return;
+          it.unit = canonUnit(r.unit); it.updatedAt = Date.now(); XL.rows.filter(x => x.matchId === r.matchId).forEach(x => x.baseUnit = it.unit); toast(`${stripEmoji(it.name)} is now kept in ${it.unit}`); }
         if (b.dataset.x === 'drop') r.drop = !r.drop; if (b.dataset.x === 'unmatch') xlUnmatch(r); if (b.dataset.x === 'match') xlMatch(r, b.dataset.id); box.innerHTML = xlRowsHTML(); });
     } });
 }
@@ -3996,7 +4004,12 @@ function xlRowsHTML(){
       ${!it && r.suggestions && r.suggestions.length ? `<div class="qchips">${r.suggestions.map(s => `<button type="button" data-x="match" data-id="${s.id}">= ${esc(s.name)}?</button>`).join('')}</div>` : ''}
       ${!it ? `<select class="inp" data-f="pick" style="margin-top:8px;height:38px"><option value="">Or match to an existing item…</option>${allOpts}</select>` : ''}
       <div class="row-flex" style="margin-top:8px"><input class="inp" data-f="qty" inputmode="decimal" value="${r.qty ?? ''}" placeholder="qty" style="width:80px;height:38px"><select class="inp" data-f="unit" style="width:96px;height:38px">${selectOptions(units, canonUnit(r.unit), '—')}</select><input class="inp" data-f="price" inputmode="decimal" value="${r.price ?? ''}" placeholder="₹ rate" style="flex:1;height:38px"></div>
-      ${res.conv ? `<div class="muted" style="font-size:12px;margin-top:4px">Goes in as ${fmtNum(res.qty)} ${esc(res.unit)}</div>` : ''}${res.mismatch ? `<div class="preview warn" style="margin:6px 0 0;font-size:12px">“${esc(r.unit)}” doesn't match ${esc(r.baseUnit)} — change the unit or teach it on the item.</div>` : ''}
+      ${res.conv ? `<div class="row-flex" style="margin-top:8px;font-size:14px"><span class="muted">Goes in as</span><input class="inp" data-f="baseQty" inputmode="decimal" value="${fmtNum(res.qty)}" style="width:90px;height:42px;text-align:center;font-weight:800"><b>${esc(res.unit)}</b><span class="muted" style="font-size:12px">— change if needed</span></div>` : ''}${res.mismatch ? `<div class="preview warn" style="margin:8px 0 0;font-size:13.5px">
+        <b>${esc(it.name)}</b> is kept in <b>${esc(r.baseUnit)}</b>, but this line says <b>${esc(r.unit)}</b>. Pick one:
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px"><span>1 ${esc(unitOne(r.baseUnit))} =</span><input class="inp" data-f="teachRev" inputmode="decimal" placeholder="?" style="width:76px;height:40px;text-align:center"><span>${esc(r.unit)}</span><span class="muted" style="font-size:12px">or</span><span>1 ${esc(unitOne(r.unit))} =</span><input class="inp" data-f="teach" inputmode="decimal" placeholder="?" style="width:76px;height:40px;text-align:center"><span>${esc(r.baseUnit)}</span><button type="button" class="btn sm" data-x="teach">Save</button></div>
+        <div style="font-size:12px;margin:3px 0 8px">Remembered on the item, so next time it converts by itself.</div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px"><b>Or just type the new quantity:</b><input class="inp" data-f="baseQty" inputmode="decimal" placeholder="?" style="width:90px;height:40px;text-align:center;font-weight:800"><b>${esc(r.baseUnit)}</b></div>
+        <div class="row-flex" style="flex-wrap:wrap"><button type="button" class="btn sm" data-x="sameunit">It's already in ${esc(r.baseUnit)}</button><button type="button" class="btn sm" data-x="switchunit">Switch item to ${esc(r.unit)}</button><button type="button" class="btn sm ghost" data-x="unmatch">Different item</button></div></div>` : ''}
       ${!it ? `<select class="inp" data-f="cat" style="margin-top:8px;height:38px">${selectOptions(cats, r.category, '— pick a category —')}</select>` : ''}
     </div>`; }).join('');
 }
