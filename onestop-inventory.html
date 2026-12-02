@@ -326,6 +326,7 @@ html.sheet-open, html.sheet-open body{ overflow:hidden; }
 .k.in{ background:var(--green-tint); color:var(--green-ink); } .k.used{ background:var(--red-tint); color:var(--red-ink); }
 .k.waste{ background:var(--amber-tint); color:var(--amber-ink); } .k.count{ background:var(--blue-tint); color:var(--blue-ink); }
 .k.other{ background:var(--surface-2); color:var(--ink-2); }
+.k.prep{ background:var(--violet-tint); color:var(--violet); }
 .mv .m{ flex:1; min-width:0; } .mv .m small{ display:block; color:var(--ink-3); font-size:11.5px; margin-top:1px; }
 .mv .q{ font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; }
 
@@ -732,6 +733,8 @@ button.li:hover{ background:var(--surface-2); }
 .acts button b{ font-size:19px; line-height:1; }
 .acts .a-use{ background:var(--red-tint); color:var(--red-ink); } .acts .a-add{ background:var(--green-tint); color:var(--green-ink); }
 .acts .a-count{ background:var(--blue-tint); color:var(--blue-ink); } .acts .a-waste{ background:var(--amber-tint); color:var(--amber-ink); }
+.acts .a-prep{ background:var(--violet-tint); color:var(--violet); }
+.rmain .r-prep{ background:var(--violet-tint); color:var(--violet); grid-column:1/-1; height:56px; }
 
 /* ── staff home ── */
 .tiles{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:8px; }
@@ -1027,7 +1030,8 @@ const DAY = 86400000;
 const PURGED_CATEGORY = '🥤 Beverage Inventory';
 const VEG_CATEGORY = '🥬 Vegetables';
 const CANON_CATEGORIES = ['🥬 Vegetables','🥩 Meat & Seafood','🌾 Grains, Rice & Flours','🫘 Dals & Pulses','🥛 Dairy','🥜 Dry Fruits & Nuts',
-  '🌶️ Spices & Masalas','🛢 Oil','🍅 Sauces & Condiments','🍟 Snacks','🧴 Cleaning & Household Supplies','🍽 Kitchen & Serving Ware','🛏 Lodge & Linen'];
+  '🌶️ Spices & Masalas','🛢 Oil','🍅 Sauces & Condiments','🍟 Snacks','🧴 Cleaning & Household Supplies','🍽 Kitchen & Serving Ware','🛏 Lodge & Linen','🍳 Prepped / Leftovers'];
+const PREP_CATEGORY = '🍳 Prepped / Leftovers';
 const NOTE_TAGS = [
   { id:'leftover', label:'🧊 Leftover / fridge' }, { id:'wastage', label:'🗑️ Wastage' }, { id:'kitchen', label:'👨‍🍳 Kitchen' },
   { id:'stock', label:'📦 Stock' }, { id:'supplier', label:'🧾 Supplier' }, { id:'other', label:'💬 Other' } ];
@@ -1459,6 +1463,7 @@ function findMate(map, name){ const k = normItemName(name); for (const id in map
 /* ---------- movements: one signed line per stock change ---------- */
 function mvKind(e, delta){
   const r = String(e.reason || '').toLowerCase();
+  if (e.kind === 'prep') return 'prep';
   if (e.kind === 'waste' || r.startsWith('wasted')) return 'waste';
   if (e.kind === 'count' || r === 'spot count' || r === 'daily closing count') return 'count';
   if (r === 'moved from stock') return 'count';
@@ -1490,16 +1495,17 @@ const itemMoves = it => (it && it.name && movementIndex()[it.name]) || [];
 function closingOn(it, ds){ let later = 0; for (const m of itemMoves(it)) if (m.ds > ds) later += m.delta; return r3(qtyOf(it) - later); }
 function balanceAt(it, ts){ let later = 0; for (const m of itemMoves(it)) if (m.ts > ts) later += m.delta; return r3(qtyOf(it) - later); }
 function dayLedger(it, ds){
-  const row = { ds, open:0, in:0, used:0, waste:0, count:0, close:closingOn(it, ds), spent:0 };
+  const row = { ds, open:0, in:0, used:0, waste:0, count:0, prep:0, close:closingOn(it, ds), spent:0 };
   for (const m of itemMoves(it)){
     if (m.ds !== ds) continue;
     if (m.kind === 'in'){ row.in += m.delta; if (m.spent) row.spent += m.spent; }
     else if (m.kind === 'used') row.used -= m.delta;
     else if (m.kind === 'waste') row.waste -= m.delta;
+    else if (m.kind === 'prep') row.prep += m.delta;
     else row.count += m.delta;
   }
-  ['in','used','waste','count'].forEach(k => row[k] = r3(row[k]));
-  row.open = r3(row.close - row.in + row.used + row.waste - row.count);
+  ['in','used','waste','count','prep'].forEach(k => row[k] = r3(row[k]));
+  row.open = r3(row.close - row.in + row.used + row.waste - row.count - row.prep);
   row.out = r3(row.used + row.waste + (row.count < 0 ? -row.count : 0));
   return row;
 }
@@ -1519,7 +1525,12 @@ function unitRateMap(){
     return map;
   });
 }
-function rateFor(it){ if (it.rate != null && it.rate !== '' && Number(it.rate) > 0) return { rate:Number(it.rate), set:true }; const r = unitRateMap()[it.name]; return r ? { rate:r.rate, set:false, ts:r.ts } : null; }
+function rateFor(it, depth){
+  if (it.rate != null && it.rate !== '' && Number(it.rate) > 0) return { rate:Number(it.rate), set:true };
+  const r = unitRateMap()[it.name]; if (r) return { rate:r.rate, set:false, ts:r.ts };
+  if (it.prep && !depth){ const raw = prepRaw(it); if (raw){ const rr = rateFor(raw.it, 1); if (rr) return { rate: rr.rate * raw.ratio, set:false, fromRaw:true }; } }
+  return null;
+}
 function stockValue(it){ const r = rateFor(it); return r && qtyOf(it) > 0 ? r.rate * qtyOf(it) : null; }
 function stockValueAll(){ let v = 0, n = 0; for (const [, it] of itemsList()){ const x = stockValue(it); if (x != null){ v += x; n++; } } return { v, n }; }
 
@@ -1547,7 +1558,7 @@ function isDormantItem(it){
   const cutoff = Date.now() - roCfg().idleDays * DAY, rec = itemUsageProfile()[it.name];
   if (!rec) return false; return rec.useCount > 0 ? rec.lastUseTs < cutoff : rec.firstSeenTs < cutoff;
 }
-const isLowActionable = it => isLowItem(it) && !(it && it.noReorder);
+const isLowActionable = it => isLowItem(it) && !(it && (it.noReorder || it.prep));
 
 /* ---------- REORDER ENGINE (logic ported unchanged) ---------- */
 const RO_DEFAULTS = { leadDays:2, safetyDays:1, targetDays:7, idleDays:45, burnWindow:30 };
@@ -1562,7 +1573,7 @@ function computeItemMovements(){
       if (!delta || isNaN(delta)) continue;
       const rec = map[e.itemName] = map[e.itemName] || { buys:[], uses:[] };
       const corr = isCountCorrection(e);
-      if (delta > 0){ if (!corr && !state.orderExclusions[logId]) rec.buys.push({ ts:e.ts, qty:delta }); }
+      if (delta > 0){ if (!corr && !state.orderExclusions[logId] && e.kind !== 'prep') rec.buys.push({ ts:e.ts, qty:delta }); }
       else rec.uses.push({ ts:e.ts, qty:-delta, corr });
     }
     for (const r of Object.values(map)){ r.buys.sort((a,b) => a.ts - b.ts); r.uses.sort((a,b) => a.ts - b.ts); }
@@ -1647,7 +1658,8 @@ function buildReorderRows(){
       const quarterLow = noLevel && typical > 0 && qty != null && qty > 0 && qty <= typical * 0.25;
       const isOut = qty != null && qty <= 0 && (buys.length || uses.length);
       r.out = !!isOut && !it.noReorder;
-      if (it.noReorder){ status = 'off'; reason = 'Left out of reorder suggestions'; }
+      if (it.prep){ status = 'off'; reason = 'Made in the kitchen — not ordered'; }
+      else if (it.noReorder){ status = 'off'; reason = 'Left out of reorder suggestions'; }
       else if (isOut){ status = 'crit'; reason = lastUseTs ? `Out of stock — last used ${fmtDays(sinceUse)} ago` : 'Out of stock'; urgency = 10000; }
       else if (isNearlyOut(it)){ status = 'crit'; urgency = 9000; reason = `Only ${fmtNum(qty)} ${unit} left — less than one full ${unit.replace(/s$/i, '')}`; }
       else if (r.low){ status = 'crit'; urgency = 4000 + (Number(it.lowAt) - qty) / Math.max(Number(it.lowAt), .001); reason = `Down to ${fmtNum(qty)} ${unit} — at or below your low level of ${fmtNum(it.lowAt)}` + (stale ? ` (no use logged for ${fmtDays(staleDays)})` : ''); }
@@ -1782,6 +1794,7 @@ function itemBatches(it){
     const cur = qtyOf(it);
     const balAfter = i => r3(cur - suffix[i+1]);
     const receipts = moves.map((m, i) => ({ m, i })).filter(x => x.m.kind === 'in' && !x.m.excluded);
+    const self = itemByName(it.name), kids = self ? prepChildren(self.id) : [];
     const out = [];
     receipts.forEach((rc, k) => {
       const start = rc.m.ts, next = receipts[k+1], end = next ? next.m.ts : Date.now();
@@ -1791,8 +1804,12 @@ function itemBatches(it){
       const dayUse = {};
       for (let j = rc.i + 1; j < moves.length && moves[j].ts < end; j++){
         const mm = moves[j];
-        if (mm.delta < 0 && mm.kind !== 'in'){ used -= mm.delta; dayUse[mm.ds] = (dayUse[mm.ds] || 0) - mm.delta; }
+        if (mm.delta < 0 && mm.kind !== 'in' && mm.kind !== 'prep'){ used -= mm.delta; dayUse[mm.ds] = (dayUse[mm.ds] || 0) - mm.delta; }
         if (ranOutTs == null && balAfter(j) <= 0) ranOutTs = mm.ts;
+      }
+      for (const k of kids) for (const mm of itemMoves(k.it)){
+        if (mm.ts <= start || mm.ts >= end || mm.delta >= 0 || mm.kind === 'prep' || mm.kind === 'in') continue;
+        const q = -mm.delta * k.ratio; used += q; dayUse[mm.ds] = (dayUse[mm.ds] || 0) + q;
       }
       if (next) balBeforeNext = next.i > 0 ? balAfter(next.i - 1) : 0;
       used = r3(used);
@@ -1850,11 +1867,14 @@ function salesCheck(ds){
   const s = salesNeedOn(ds), out = [];
   for (const [name, n] of Object.entries(s.byItem)){
     const f = itemByName(name); if (!f){ out.push({ name, missing:true }); continue; }
-    const dl = dayLedger(f.it, ds), actual = dl.out;
+    const dl = dayLedger(f.it, ds);
+    let actual = dl.out, waste = dl.waste, short = dl.count < 0 ? -dl.count : 0, fromPrep = 0;
+    for (const k of prepChildren(f.id)){ const c = dayLedger(k.it, ds); fromPrep += c.out * k.ratio; waste += c.waste * k.ratio; short += (c.count < 0 ? -c.count : 0) * k.ratio; }
+    actual = r3(actual + fromPrep); waste = r3(waste); short = r3(short);
     const handover = s.day && s.day[1].left && s.day[1].left[name] != null ? Number(s.day[1].left[name]) : null;
     let dayAct = null, nightAct = null;
-    if (handover != null){ dayAct = r3(dl.open + dl.in - handover); nightAct = r3(handover - dl.close); }
-    out.push({ name, id:f.id, unit:f.it.unit || '', exp:n.total, expDay:n.day, expNight:n.night, actual, waste:dl.waste, short: dl.count < 0 ? -dl.count : 0, handover, dayAct, nightAct, bad:n.bad });
+    if (handover != null){ dayAct = r3(dl.open + dl.in + dl.prep - handover); nightAct = r3(handover - dl.close); }
+    out.push({ name, id:f.id, unit:f.it.unit || '', exp:n.total, expDay:n.day, expNight:n.night, actual, waste, short, fromPrep: r3(fromPrep), handover, dayAct, nightAct, bad:n.bad });
   }
   return { ...s, items: out };
 }
@@ -1883,7 +1903,7 @@ function dayOutAll(ds){
 }
 function usualDay(it, beforeDs){
   const from = addDaysStr(beforeDs, -45), per = {};
-  for (const m of itemMoves(it)){ if (m.ds >= beforeDs || m.ds < from || m.delta >= 0 || m.kind === 'in') continue; per[m.ds] = (per[m.ds] || 0) - m.delta; }
+  for (const m of itemMoves(it)){ if (m.ds >= beforeDs || m.ds < from || m.delta >= 0 || m.kind === 'in' || m.kind === 'prep') continue; per[m.ds] = (per[m.ds] || 0) - m.delta; }
   const vals = Object.values(per).filter(v => v > 0);
   return { median: median(vals), days: vals.length };
 }
@@ -1895,7 +1915,7 @@ function monthMovement(mk){
       const hasQ = e.afterQty != null;
       const delta = hasQ ? Number(e.afterQty) - (e.beforeQty == null ? 0 : Number(e.beforeQty)) : 0;
       const spend = intakeSpend(e);
-      if ((delta > 0 && !isCountCorrection(e)) || spend > 0){ const p = purch[e.itemName] = purch[e.itemName] || { qty:0, spend:0, unit:e.unit || '' }; if (delta > 0) p.qty += delta; p.spend += spend; }
+      if ((delta > 0 && !isCountCorrection(e) && e.kind !== 'prep') || spend > 0){ const p = purch[e.itemName] = purch[e.itemName] || { qty:0, spend:0, unit:e.unit || '' }; if (delta > 0) p.qty += delta; p.spend += spend; }
       if (delta < 0){ const u = usage[e.itemName] = usage[e.itemName] || { qty:0, unit:e.unit || '' }; u.qty -= delta; }
     }
     return { purch, usage };
@@ -1904,7 +1924,7 @@ function monthMovement(mk){
 function intakeOn(ds){
   const out = [];
   for (const [id, e] of Object.entries(state.activityLog)){
-    if (!e || !e.ts || e.section !== 'inventory' || dateStrFromTs(e.ts) !== ds || (e.action !== 'add' && e.action !== 'update')) continue;
+    if (!e || !e.ts || e.section !== 'inventory' || dateStrFromTs(e.ts) !== ds || (e.action !== 'add' && e.action !== 'update') || e.kind === 'prep') continue;
     const before = e.beforeQty == null ? 0 : Number(e.beforeQty), after = e.afterQty == null ? 0 : Number(e.afterQty);
     const gain = e.action === 'add' ? after : after - before; if (!(gain > 0)) continue;
     out.push({ id, e, gain:r3(gain), corr:isCountCorrection(e), excluded:!!state.orderExclusions[id] });
@@ -1919,6 +1939,50 @@ function reminderIsDue(){
   if (!state.settings.closingReminderOn || !closingItems().length || closingDoneToday()) return false;
   const [hh, mm] = (state.settings.closingReminderTime || '21:00').split(':').map(Number);
   const c = new Date(); c.setHours(hh || 21, mm || 0, 0, 0); return new Date() >= c;
+}
+
+/* ════════════ PREPPED ITEMS & LEFTOVERS ════════════
+   A prepped item (boiled eggs, cooked chicken, boiled noodles…) is its own stock
+   item linked to a raw item. "Made" moves stock from raw to prepped in one step
+   (kind 'prep' — a transfer, not use and not a delivery). Whatever is counted at
+   closing carries to the next day; the drop since the last figure is logged as used. */
+function prepRaw(it){
+  if (!it || !it.prep || !it.prep.from) return null;
+  const r = state.inventoryItems[it.prep.from]; if (!r) return null;
+  return { id: it.prep.from, it: r, ratio: Number(it.prep.ratio) > 0 ? Number(it.prep.ratio) : 1 };
+}
+function prepItems(){ return itemsList().filter(([, it]) => it.prep).sort((a,b) => a[1].name.localeCompare(b[1].name)); }
+function prepChildren(rawId){
+  return memo('kids:' + rawId, () => itemsList().filter(([, it]) => it.prep && it.prep.from === rawId)
+    .map(([id, it]) => ({ id, it, ratio: Number(it.prep.ratio) > 0 ? Number(it.prep.ratio) : 1 })));
+}
+const prepLife = it => (it.prep && it.prep.life != null && it.prep.life !== '' && Number(it.prep.life) >= 0) ? Number(it.prep.life) : 1;
+const dayDiff = (a, b) => Math.round((dsToTs(b) - dsToTs(a)) / DAY);
+// What is left now, split by the batch it came from (oldest first, used first-in-first-out)
+function prepLots(it){
+  const ins = itemMoves(it).filter(m => m.kind === 'prep' && m.delta > 0);
+  let left = qtyOf(it); const lots = [];
+  for (let i = ins.length - 1; i >= 0 && left > 0; i--){ const take = Math.min(left, ins[i].delta); lots.unshift({ ds: ins[i].ds, ts: ins[i].ts, qty: r3(take) }); left = r3(left - take); }
+  if (left > 0) lots.unshift({ ds: null, ts: null, qty: r3(left) });
+  return lots;
+}
+function leftoverInfo(it){
+  if (!it || !it.prep || !(qtyOf(it) > 0)) return null;
+  const lots = prepLots(it), oldest = lots[0], today = todayStr();
+  const age = oldest && oldest.ds ? dayDiff(oldest.ds, today) : null, life = prepLife(it);
+  const stale = age != null && age > life;
+  const text = age == null ? 'Left over' : age === 0 ? 'Made today' : age === 1 ? 'Made yesterday' : `Made ${age} days ago (${shortDay(oldest.ds)})`;
+  return { qty: qtyOf(it), age, life, stale, text, lots };
+}
+function leftoverRows(){
+  return prepItems().map(([id, it]) => ({ id, it, lo: leftoverInfo(it) })).filter(x => x.lo)
+    .sort((a,b) => (b.lo.stale - a.lo.stale) || ((b.lo.age ?? 99) - (a.lo.age ?? 99)) || a.it.name.localeCompare(b.it.name));
+}
+function leftoverPill(lo){ return lo.stale ? '<span class="pill red">Too old</span>' : lo.age ? '<span class="pill amber">Use first</span>' : '<span class="pill violet">Today</span>'; }
+function leftoverListHTML(rows){
+  return `<div class="list">${rows.map(({ id, it, lo }) => `<button class="li" data-act="item" data-id="${id}"><div class="ic iic">${esc(itemIcon(it))}</div>
+    <div class="mid"><div class="t">${esc(stripEmoji(it.name) || it.name)}</div><div class="s">${esc(lo.text)}${lo.stale ? ` · keep ${lo.life} day${lo.life === 1 ? '' : 's'} — use now or mark wasted` : ''}</div></div>
+    <div class="r"><div class="q">${fmtNum(lo.qty)} <span class="u">${esc(it.unit || '')}</span></div><div style="margin-top:3px">${leftoverPill(lo)}</div></div></button>`).join('')}</div>`;
 }
 /* ════════════ UI FRAMEWORK ════════════ */
 const ICON = {
@@ -2103,7 +2167,7 @@ function coverPill(days){
 }
 function statusPill(st){ return ({ crit:'<span class="pill red">Order now</span>', soon:'<span class="pill amber">Due soon</span>', ok:'<span class="pill green">On track</span>', idle:'<span class="pill">Not moving</span>', nodata:'<span class="pill">No history</span>', off:'<span class="pill">Left out</span>' })[st] || ''; }
 function emptyState(icon, title, text){ return `<div class="empty"><div class="big">${icon}</div><b>${esc(title)}</b>${text || ''}</div>`; }
-function kindTag(k){ return `<span class="k ${k}">${({ in:'In', used:'Used', waste:'Waste', count:'Count' })[k] || 'Edit'}</span>`; }
+function kindTag(k){ return `<span class="k ${k}">${({ in:'In', used:'Used', waste:'Waste', count:'Count', prep:'Prep' })[k] || 'Edit'}</span>`; }
 function selectOptions(list, sel, blank){ return (blank != null ? `<option value="">${esc(blank)}</option>` : '') + list.map(x => { const v = typeof x === 'object' ? x.v : x, l = typeof x === 'object' ? x.l : x; return `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`; }).join(''); }
 function barsChart(cols, opts){
   opts = opts || {};
@@ -2151,6 +2215,7 @@ function staffHome(){
   const left = tasks.filter(t => !t.done).length;
   return `
     <section class="ov-hero" style="margin-bottom:16px"><h2>Hello, ${esc(String(currentUser()).split(/\s+/)[0])}</h2><p>${left ? `${left} thing${left > 1 ? 's' : ''} left on today's checklist. Tap what happened in the kitchen.` : 'Today’s checklist is done. Tap what happened in the kitchen.'}</p></section>
+    ${(() => { const l = leftoverRows().filter(x => x.lo.age !== 0); return l.length ? `<div class="sec" style="margin-top:0">Use these first <span class="muted">left over from before</span></div>${leftoverListHTML(l)}` : ''; })()}
     ${reminderIsDue() ? `<button class="alert red" data-act="go" data-page="closing"><div class="ai">🌙</div><div><div class="at">Closing count is due</div><div class="as">It's past ${esc(state.settings.closingReminderTime)} — tap to count tonight's stock.</div></div></button>` : ''}
     <div class="tiles">
       <button class="tile" data-act="quick" data-m="use"><div class="ti ri red">➖</div><div class="tt">Used</div><div class="ts">Took stock out</div></button>
@@ -2159,6 +2224,7 @@ function staffHome(){
       <button class="tile" data-act="quick" data-m="waste"><div class="ti ri amber">🗑</div><div class="tt">Wasted</div><div class="ts">Spoiled, burnt, expired</div></button>
       <button class="tile" data-act="go" data-page="sales"><div class="ti ri violet">🍗</div><div class="tt">Shift sales</div><div class="ts">Plates & pieces sold</div></button>
       <button class="tile" data-act="multi" data-m="use"><div class="ti ri gray">🧾</div><div class="tt">Many items</div><div class="ts">Enter a list at once</div></button>
+      <button class="tile" data-act="prep"><div class="ti ri violet">🍳</div><div class="tt">Made</div><div class="ts">Boiled, cooked ahead</div></button>
     </div>
     <div class="sec">Today's checklist</div>
     <div class="list">${taskRows(tasks)}</div>
@@ -2187,6 +2253,8 @@ function ownerHome(){
   if (miss.length) alerts.push(attnRow('amber', 'Shift sales missing', miss.map(m => esc(m.title)).join(' · '), 'data-act="go" data-page="sales"'));
   const chk = salesCheck(yest).items.filter(x => !x.missing && x.actual && x.exp).map(x => ({ x, v: verdict(x.exp, x.actual) })).filter(o => o.v.cls === 'red');
   for (const o of chk.slice(0, 3)) alerts.push(attnRow('red', `${esc(stripEmoji(o.x.name) || o.x.name)} — ${fmtNum(o.v.gap)} ${esc(o.x.unit)} unexplained`, `Yesterday: sales needed ${fmtNum(o.x.exp)}, stock shows ${fmtNum(o.x.actual)} gone`, `data-act="openSales" data-ds="${yest}"`));
+  const lefts = leftoverRows(), staleL = lefts.filter(x => x.lo.stale);
+  if (staleL.length) alerts.push(attnRow('red', `${staleL.length} leftover${staleL.length > 1 ? 's' : ''} past keep time`, staleL.slice(0, 4).map(x => esc(stripEmoji(x.it.name) || x.it.name) + ' ' + fmtNum(x.lo.qty)).join(' · ') + ' — use or mark wasted', 'data-act="go" data-page="rep" data-id="leftover"'));
   const outRows = crit.filter(r => r.out), nm = r => esc(stripEmoji(r.it.name) || r.it.name);
   const listNames = rs => rs.slice(0, 4).map(nm).join(' · ') + (rs.length > 4 ? ` +${rs.length - 4} more` : '');
   if (outRows.length) alerts.push(attnRow('red', `${outRows.length} item${outRows.length > 1 ? 's' : ''} out of stock`, listNames(outRows), 'data-act="tab" data-tab="orders"'));
@@ -2233,6 +2301,7 @@ function ownerHome(){
           ${okCard('Stock value', sv.v ? fmtMoney(sv.v) : 'View', 'data-act="go" data-page="rep" data-id="value"', [
             ['Items', itemsList().length, 'data-act="tab" data-tab="items"'], ['Without a price', itemsList().length - sv.n, 'data-act="tab" data-tab="items"']], true, '💰')}
         </div>
+        ${lefts.length ? `<div class="sec">Leftovers in the kitchen <button class="link" data-act="go" data-page="rep" data-id="leftover">Report</button></div>${leftoverListHTML(lefts)}` : ''}
         <div class="sec">Last 7 days <button class="link" data-act="go" data-page="rep" data-id="daily">Details</button></div>
         <div class="card">
           <div class="row-flex" style="gap:22px;margin-bottom:6px">
@@ -2321,12 +2390,13 @@ function itemsListHTML(){
   for (const r of rows){
     if (s === 'cat' && (r.it.category || '') !== lastCat){ lastCat = r.it.category || ''; html += `<div class="li-group">${esc(lastCat || 'Uncategorised')} <span class="o-gn">(${catN[lastCat]})</span></div>`; }
     const b = currentBatch(r.it), flag = overIds.has(r.id);
-    const sub = flag && b && b.flags[0] ? b.flags[0] : (r.status === 'crit' || r.status === 'soon') && r.reason ? r.reason : (s !== 'cat' ? catName(r.it.category) : (r.it.supplier || ''));
+    const lo = r.it.prep ? leftoverInfo(r.it) : null;
+    const sub = r.it.prep ? (lo ? lo.text : 'Nothing left over') : flag && b && b.flags[0] ? b.flags[0] : (r.status === 'crit' || r.status === 'soon') && r.reason ? r.reason : (s !== 'cat' ? catName(r.it.category) : (r.it.supplier || ''));
     html += `<button class="li" data-act="item" data-id="${r.id}">
       <div class="ic iic">${esc(itemIcon(r.it))}</div>
       <div class="mid"><div class="t">${esc(stripEmoji(r.it.name) || r.it.name)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ''}</div>
       <div class="r"><div class="q">${r.qty == null ? '—' : fmtNum(r.qty)} <span class="u">${esc(r.unit)}</span></div>
-        <div style="margin-top:3px">${r.out ? '<span class="pill red">Out of stock</span>' : r.status === 'crit' ? '<span class="pill red">Order now</span>' : r.status === 'soon' ? '<span class="pill amber">Due soon</span>' : flag ? '<span class="pill red">Over-used</span>' : r.cover != null ? coverPill(r.cover) : r.status === 'idle' ? '<span class="pill">Not moving</span>' : ''}</div></div></button>`;
+        <div style="margin-top:3px">${r.it.prep ? (lo ? leftoverPill(lo) : '') : r.out ? '<span class="pill red">Out of stock</span>' : r.status === 'crit' ? '<span class="pill red">Order now</span>' : r.status === 'soon' ? '<span class="pill amber">Due soon</span>' : flag ? '<span class="pill red">Over-used</span>' : r.cover != null ? coverPill(r.cover) : r.status === 'idle' ? '<span class="pill">Not moving</span>' : ''}</div></div></button>`;
   }
   return html + '</div>';
 }
@@ -2351,7 +2421,9 @@ PAGES.item = {
     const onList = !!state.shoppingList['inv_' + ctx.id];
     const over = b && b.status === 'over', fast = b && b.status === 'pace';
     let tone, head;
-    if (r.out){ tone = 'red'; head = 'Out of stock — order now'; }
+    const isPrep = !!it.prep, lo = isPrep ? leftoverInfo(it) : null, praw = isPrep ? prepRaw(it) : null, kids = prepChildren(ctx.id);
+    if (isPrep){ if (lo && lo.stale){ tone = 'red'; head = 'Old leftover — use or throw away'; } else if (lo){ tone = 'amber'; head = lo.age ? 'Leftover — use this first' : 'Made today'; } else { tone = 'green'; head = 'Nothing left over'; } }
+    else if (r.out){ tone = 'red'; head = 'Out of stock — order now'; }
     else if (r.status === 'crit'){ tone = 'red'; head = 'Running out — order now'; }
     else if (over){ tone = 'red'; head = 'Being used faster than normal'; }
     else if (r.status === 'soon'){ tone = 'amber'; head = 'Getting low — order soon'; }
@@ -2359,7 +2431,8 @@ PAGES.item = {
     else if (r.status === 'idle'){ tone = 'gray'; head = 'Not used lately'; }
     else if (cover != null){ tone = 'green'; head = 'Enough stock'; }
     else { tone = 'gray'; head = 'Not enough entries yet'; }
-    const lastLine = cover != null ? `That's enough for about <b>${fmtDays(cover)}</b>${dr ? `<br><span class="muted">Uses about ${fmtNum(r3(dr.rate))} ${u} a day</span>` : ''}`
+    const lastLine = isPrep ? (lo ? `${esc(lo.text)}${lo.lots.length > 1 ? `<br><span class="muted">${lo.lots.map(l => `${fmtNum(l.qty)} ${u} ${l.ds ? (l.ds === today ? 'today' : 'from ' + esc(shortDay(l.ds))) : 'older'}`).join(' · ')}</span>` : ''}<br><span class="muted">Keep for ${prepLife(it)} day${prepLife(it) === 1 ? '' : 's'}${praw ? ' · made from ' + esc(stripEmoji(praw.it.name) || praw.it.name) : ''}</span>` : `<span class="muted">Count what's left at closing — it carries to tomorrow.</span>`)
+      : cover != null ? `That's enough for about <b>${fmtDays(cover)}</b>${dr ? `<br><span class="muted">Uses about ${fmtNum(r3(dr.rate))} ${u} a day</span>` : ''}`
       : '<span class="muted">Keep entering what is used — the app will then tell you how long it lasts.</span>';
 
     // warnings in plain words
@@ -2384,6 +2457,7 @@ PAGES.item = {
       if (m.kind === 'in') return { t:`Received ${q}`, c:'green', ic:'+' };
       if (m.kind === 'used') return { t:`Used ${q}`, c:'red', ic:'−' };
       if (m.kind === 'waste') return { t:`Wasted ${q}`, c:'amber', ic:'🗑' };
+      if (m.kind === 'prep') return m.delta < 0 ? { t:`Prepped ${q} into ${(String(m.e.detail || '').match(/ into (.+?) by /) || [, 'a prepped item'])[1]}`, c:'blue', ic:'🍳' } : { t:`Made ${q}`, c:'blue', ic:'🍳' };
       if (m.kind === 'count') return m.delta < 0 ? { t:`Counted — ${q} less than expected`, c:'red', ic:'≡' } : { t:`Counted — ${q} more than expected`, c:'blue', ic:'≡' };
       return { t:(m.delta > 0 ? 'Added ' : 'Removed ') + q, c:'gray', ic:'•' };
     };
@@ -2399,7 +2473,7 @@ PAGES.item = {
         <div class="lasts">${lastLine}</div>
         <div class="acts">
           <button class="a-use" data-act="adjust" data-id="${ctx.id}" data-m="use"><b>−</b>Used</button>
-          <button class="a-add" data-act="adjust" data-id="${ctx.id}" data-m="add"><b>+</b>Received</button>
+          ${isPrep ? `<button class="a-prep" data-act="prep" data-id="${ctx.id}"><b>🍳</b>Made</button>` : `<button class="a-add" data-act="adjust" data-id="${ctx.id}" data-m="add"><b>+</b>Received</button>`}
           <button class="a-count" data-act="adjust" data-id="${ctx.id}" data-m="count"><b>≡</b>Count</button>
           <button class="a-waste" data-act="adjust" data-id="${ctx.id}" data-m="waste"><b>🗑</b>Wasted</button>
         </div>
@@ -2419,6 +2493,7 @@ PAGES.item = {
         <div class="infoline"><span>Value in stock</span><b>${val != null ? fmtMoney(val) : '—'}</b></div>
         <div class="infoline"><span>Warn me when below</span><b>${it.lowAt != null && it.lowAt !== '' ? fmtNum(it.lowAt) + ' ' + u : 'Not set'}</b></div>
         ${it.daily ? `<div class="infoline"><span>Night count</span><b>Yes, counted every night</b></div>` : ''}
+        ${kids.length ? `<div class="infoline"><span>Prepped into</span><b>${kids.map(k => `${esc(stripEmoji(k.it.name) || k.it.name)} (${fmtNum(qtyOf(k.it))} left)`).join(', ')}</b></div>` : ''}
         ${it.notes ? `<p class="note">${esc(it.notes)}</p>` : ''}
         <button class="btn block ghost" style="margin-top:10px" data-act="editItem" data-id="${ctx.id}">Edit item</button>
       </div>
@@ -2426,9 +2501,9 @@ PAGES.item = {
       <details class="fold" data-k="adv"><summary>Detailed records <span class="sum-sub">for checking</span></summary><div class="fold-body">
         <div class="advh">Day-by-day stock</div>
         <div class="seg">${[7,14,30,60].map(n => `<button class="${n === UI.ledgerDays ? 'on' : ''}" data-act="ledgerDays" data-n="${n}">${n} days</button>`).join('')}</div>
-        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Day</th><th>Start</th><th>In</th><th>Used</th><th>Waste</th><th>Count±</th><th>End</th></tr></thead><tbody>
-        ${rows.map(d => { const quiet = !d.in && !d.used && !d.waste && !d.count; return `<tr class="${quiet ? 'q' : ''}"><td style="white-space:nowrap">${esc(d.ds === today ? 'Today' : dayMonth(dsToTs(d.ds)))}${d.count < 0 ? ' ⚠' : ''}</td><td>${z(d.open)}</td>
-          <td class="pos">${d.in ? '+' + r3(d.in) : z(0)}</td><td class="neg">${d.used ? '−' + r3(d.used) : z(0)}</td><td class="wst">${d.waste ? '−' + r3(d.waste) : z(0)}</td>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Day</th><th>Start</th><th>In</th><th>Used</th><th>Waste</th>${isPrep || kids.length ? '<th>Prep±</th>' : ''}<th>Count±</th><th>End</th></tr></thead><tbody>
+        ${rows.map(d => { const quiet = !d.in && !d.used && !d.waste && !d.count && !d.prep; return `<tr class="${quiet ? 'q' : ''}"><td style="white-space:nowrap">${esc(d.ds === today ? 'Today' : dayMonth(dsToTs(d.ds)))}${d.count < 0 ? ' ⚠' : ''}</td><td>${z(d.open)}</td>
+          <td class="pos">${d.in ? '+' + r3(d.in) : z(0)}</td><td class="neg">${d.used ? '−' + r3(d.used) : z(0)}</td><td class="wst">${d.waste ? '−' + r3(d.waste) : z(0)}</td>${isPrep || kids.length ? `<td>${d.prep ? (d.prep > 0 ? '+' : '−') + r3(Math.abs(d.prep)) : z(0)}</td>` : ''}
           <td class="${d.count < 0 ? 'neg' : 'pos'}">${d.count ? (d.count > 0 ? '+' : '−') + r3(Math.abs(d.count)) : z(0)}</td><td><b>${z(d.close)}</b></td></tr>`; }).join('')}
         </tbody></table></div>
         <p class="note">All in ${u || 'the item’s unit'}. <b>Count±</b> means the night count didn’t match — a minus is stock that went without an entry.</p>
@@ -2488,6 +2563,121 @@ ACT.addToList = async a => {
   state.shoppingList[key] = { name:it.name, qty: r && r.suggest != null ? r.suggest : null, suggestedQty: r ? r.suggest : null, unit: it.unit || '', category: it.category || '', checked:true, invId:id };
   await saveState(); render(); toast(`🛒 ${stripEmoji(it.name)} added to the list`);
 };
+
+/* ════════════ PREP / MADE ════════════ */
+ACT.prep = a => openPrep(a.dataset.id || null);
+function openPrep(id){
+  const list = prepItems();
+  if (!list.length) return openSheet({ title:'Prep / cook ahead', body: emptyState('🍳', 'No prepped items yet', '<br>Set up boiled eggs, cooked chicken, boiled noodles and so on once.<br><br><button class="btn primary" data-act="prepSetup">Set up prepped items</button>') });
+  const it = id ? state.inventoryItems[id] : null;
+  if (!it || !it.prep) return openSheet({ title:'Prep — what did you make?', full:true, body: `<div class="list">${list.map(([pid, x]) => { const raw = prepRaw(x), lo = leftoverInfo(x);
+      return `<button class="li" data-act="prep" data-id="${pid}"><div class="ic iic">${esc(itemIcon(x))}</div><div class="mid"><div class="t">${esc(stripEmoji(x.name) || x.name)}</div><div class="s">${raw ? 'from ' + esc(stripEmoji(raw.it.name) || raw.it.name) : 'not linked to a raw item'}</div></div>
+        <div class="r"><div class="q">${fmtNum(qtyOf(x))} <span class="u">${esc(x.unit || '')}</span></div><div class="u">${lo ? 'left over' : 'none left'}</div></div></button>`; }).join('')}</div>
+    <button class="btn ghost block sm" data-act="prepSetup" style="margin-top:6px">Add prepped items</button>` });
+  const raw = prepRaw(it), u = it.unit || '', lo = leftoverInfo(it);
+  const whole = WHOLE_UNITS.includes(String(canonUnit(u)).toLowerCase()) || isPieceUnit(u);
+  const chips = whole ? [5, 10, 15, 20, 30] : [0.5, 1, 2, 3, 5];
+  openSheet({ title: 'Made: ' + (stripEmoji(it.name) || it.name), sub: `Left over now: <b>${fmtNum(qtyOf(it))} ${esc(u)}</b>`, body: `
+    ${lo ? `<div class="preview ${lo.stale ? 'bad' : 'warn'}">${fmtNum(lo.qty)} ${esc(u)} already there — ${esc(lo.text.toLowerCase())}. ${lo.stale ? 'Past its keep time — use or mark wasted.' : 'Use those first.'}</div>` : ''}
+    <div class="f"><label>How much was made?</label>
+      <div class="amt"><input id="prAmt" inputmode="decimal" autocomplete="off" placeholder="0"><select disabled><option>${esc(u || '—')}</option></select></div>
+      <div class="qchips" id="prChips">${chips.map(n => `<button type="button" data-v="${n}">${n}</button>`).join('')}</div></div>
+    <div id="prPrev" class="preview"></div>
+    <div class="f2"><div class="f"><label>Date</label><input type="date" id="prDate" value="${todayStr()}" max="${todayStr()}"></div>
+      <div class="f"><label>Note</label><input id="prNote" placeholder="optional"></div></div>
+    ${raw ? '' : `<p class="note">Not linked to a raw item, so nothing is taken off raw stock. <button class="link" data-act="editItem" data-id="${id}">Link it</button></p>`}`,
+    foot: `<button class="btn primary block" id="prOk" style="height:52px">Confirm made</button>`,
+    mount(){
+      const refresh = () => {
+        const amt = Number($('#prAmt').value), el = $('#prPrev');
+        if (!(amt > 0)){ el.className = 'preview'; el.textContent = raw ? `Takes the raw amount off ${stripEmoji(raw.it.name) || raw.it.name} (${fmtNum(qtyOf(raw.it))} ${raw.it.unit || ''} in stock).` : 'Enter how much was made.'; return; }
+        const take = r3(amt * raw?.ratio || amt), rc = raw ? qtyOf(raw.it) : 0;
+        if (raw && take > rc){ el.className = 'preview warn'; el.innerHTML = `Needs <b>${fmtNum(take)} ${esc(raw.it.unit || '')}</b> of ${esc(stripEmoji(raw.it.name))} but stock shows only ${fmtNum(rc)} — it will be set to 0. A delivery may not have been entered.`; return; }
+        el.className = 'preview info';
+        el.innerHTML = (raw ? `${esc(stripEmoji(raw.it.name))}: ${fmtNum(rc)} → <b>${fmtNum(r3(rc - take))} ${esc(raw.it.unit || '')}</b><br>` : '') + `${esc(stripEmoji(it.name))}: ${fmtNum(qtyOf(it))} → <b>${fmtNum(r3(qtyOf(it) + amt))} ${esc(u)}</b>`;
+      };
+      $('#prAmt').oninput = refresh;
+      $$('#prChips button').forEach(b => b.onclick = () => { $('#prAmt').value = b.dataset.v; refresh(); });
+      $('#prOk').onclick = () => prepConfirm(id);
+      refresh(); setTimeout(() => $('#prAmt') && $('#prAmt').focus(), 250);
+    } });
+}
+async function prepConfirm(id){
+  const it = state.inventoryItems[id]; if (!it) return closeSheet();
+  if (!currentUser()){ toast('Pick your name first'); return; }
+  const amt = r3(Number($('#prAmt').value)); if (!(amt > 0)){ toast('Enter how much was made'); return; }
+  const date = $('#prDate').value || todayStr(); if (date > todayStr()){ toast('That date is in the future'); return; }
+  const ts = tsForDate(date), backdated = date !== todayStr(), user = currentUser(), note = $('#prNote').value.trim();
+  const tail = (note ? ` · ${note}` : '') + (backdated ? ` · for ${shortDay(date)}, entered ${shortDay(todayStr())}` : '');
+  const raw = prepRaw(it), u = it.unit || '';
+  const undo = { prepQty: it.quantity, rawId: raw ? raw.id : null, rawQty: raw ? raw.it.quantity : null, logs: [] };
+  let take = 0;
+  if (raw){
+    const rc = qtyOf(raw.it), ru = raw.it.unit || ''; take = r3(amt * raw.ratio); const rn = Math.max(0, r3(rc - take));
+    raw.it.quantity = rn; raw.it.updatedAt = Math.max(ts, raw.it.updatedAt || 0);
+    undo.logs.push(addLogEntry('inventory', 'update', raw.it.name, `prepped ${take} ${ru} into ${it.name} by ${user} — ${rc} ${ru} → ${rn} ${ru}${tail}`,
+      { ts, enteredAt: Date.now(), category: raw.it.category || '', beforeQty: rc, afterQty: rn, unit: ru, reason:'prepped', kind:'prep' }));
+  }
+  const cur = qtyOf(it), nq = r3(cur + amt);
+  it.quantity = nq; it.updatedAt = Math.max(ts, it.updatedAt || 0);
+  undo.logs.push(addLogEntry('inventory', 'update', it.name, `made ${amt} ${u}${raw ? ` from ${take} ${raw.it.unit || ''} ${raw.it.name}` : ''} by ${user} — ${cur} ${u} → ${nq} ${u}${tail}`,
+    { ts: ts + 1, enteredAt: Date.now(), category: it.category || '', beforeQty: cur, afterQty: nq, unit: u, reason:'prepped', kind:'prep' }));
+  closeSheet(); await saveState(); render();
+  toast(`🍳 ${fmtNum(amt)} ${u} ${stripEmoji(it.name)} made · now ${fmtNum(nq)}`, async () => {
+    const x = state.inventoryItems[id]; if (x) x.quantity = undo.prepQty;
+    if (undo.rawId && state.inventoryItems[undo.rawId]) state.inventoryItems[undo.rawId].quantity = undo.rawQty;
+    undo.logs.forEach(l => delete state.activityLog[l]); await saveState(); render(); toast('Undone');
+  });
+}
+
+/* ---------- set up prepped items ---------- */
+const PREP_SUGGEST = [
+  { name:'🥚 Boiled Eggs', re:/\begg/i },
+  { name:'🍗 Chicken Bone-in (cooked)', re:/(with bone|bone-in|bone in|curry cut)/i, not:/boneless/i },
+  { name:'🍗 Chicken Boneless (cooked)', re:/boneless/i },
+  { name:'🍗 Biryani Chicken Pieces (cooked)', re:/\bleg\b/i },
+  { name:'🥬 Boiled Vegetables', re:/mixed veg|vegetable/i },
+  { name:'🧀 Paneer (cut / fried)', re:/paneer/i },
+  { name:'🍜 Boiled Noodles', re:/noodle|hakka|maggi/i } ];
+function prepRawOptions(sel, self){
+  return selectOptions(itemsList().filter(([id, it]) => !it.prep && id !== self).sort((a,b) => a[1].name.localeCompare(b[1].name)).map(([id, it]) => ({ v:id, l: it.name + (it.unit ? ` (${it.unit})` : '') })), sel || '', '— not linked —');
+}
+function prepSetupRow(name, from){
+  return `<div class="card flat pr-row" style="padding:12px">
+    <div class="row-flex"><input type="checkbox" class="pr-on" ${name ? 'checked' : ''} style="width:22px;height:22px;flex:0 0 auto"><input class="inp pr-name" value="${esc(name)}" placeholder="e.g. Boiled Rice" style="flex:1;height:42px"></div>
+    <div class="f2" style="margin-top:8px"><div class="f" style="margin:0"><label>Made from</label><select class="inp pr-from" style="height:42px">${prepRawOptions(from)}</select></div>
+      <div class="f" style="margin:0"><label>Keep for (days)</label><input class="inp pr-life" inputmode="numeric" value="1" style="height:42px"></div></div></div>`;
+}
+ACT.prepSetup = () => {
+  const have = prepItems(), names = new Set(itemsList().map(([, it]) => normItemName(it.name)));
+  const all = itemsList().filter(([, it]) => !it.prep);
+  const rows = PREP_SUGGEST.filter(x => !names.has(normItemName(x.name))).map(x => { const hit = all.find(([, it]) => x.re.test(it.name) && !(x.not && x.not.test(it.name))); return prepSetupRow(x.name, hit ? hit[0] : ''); });
+  openSheet({ title:'Prepped items', sub:'Things made ahead whose leftovers carry to the next day', full:true, body: `
+    ${have.length ? `<div class="sec" style="margin-top:0">Already set up</div><div class="list">${have.map(([id, it]) => { const raw = prepRaw(it); return `<button class="li" data-act="editItem" data-id="${id}"><div class="ic iic">${esc(itemIcon(it))}</div><div class="mid"><div class="t">${esc(stripEmoji(it.name) || it.name)}</div><div class="s">${raw ? 'from ' + esc(raw.it.name) : 'not linked'} · keep ${prepLife(it)} day${prepLife(it) === 1 ? '' : 's'}</div></div>${ICON.chev}</button>`; }).join('')}</div><div class="sec">Add more</div>` : ''}
+    <p class="note" style="margin-top:0">Tick the ones you make. “Made from” is the raw stock it comes out of — 1 made uses 1 of the raw item (change that later on the item if needed). “Keep for” is how many days a leftover may still be served.</p>
+    <div id="prRows">${rows.join('')}${prepSetupRow('', '')}</div>
+    <button class="btn ghost block sm" type="button" id="prMore">＋ Another</button>`,
+    foot:'<button class="btn primary block" id="prSave">Create ticked items</button>',
+    mount(){
+      $('#prMore').onclick = () => $('#prRows').insertAdjacentHTML('beforeend', prepSetupRow('', ''));
+      $('#prRows').addEventListener('input', e => { if (e.target.classList.contains('pr-name')){ const cb = e.target.closest('.pr-row').querySelector('.pr-on'); if (e.target.value.trim()) cb.checked = true; } });
+      $('#prSave').onclick = async () => {
+        let n = 0; const now = Date.now();
+        for (const row of $$('.pr-row')){
+          const name = row.querySelector('.pr-name').value.trim(); if (!row.querySelector('.pr-on').checked || !name) continue;
+          if (itemsList().some(([, o]) => normItemName(o.name) === normItemName(name))) continue;
+          const from = row.querySelector('.pr-from').value || null, raw = from ? state.inventoryItems[from] : null;
+          const life = Number(row.querySelector('.pr-life').value);
+          state.inventoryItems[genId()] = { name, category: PREP_CATEGORY, unit: raw ? canonUnit(raw.unit || '') : 'kg', quantity: 0, price: null, lowAt: null, notes: '', daily: true,
+            packUnit: null, packSize: null, updatedAt: now, prep: { from, ratio: 1, life: life >= 0 ? Math.round(life) : 1 } };
+          n++;
+        }
+        if (!n){ toast('Tick at least one item with a name'); return; }
+        addLogEntry('inventory', 'add', `Prepped items (${n})`, `set up by ${currentUser()}`, {});
+        closeSheet(); await saveState(); render(); toast(`🍳 ${n} prepped item${n === 1 ? '' : 's'} ready · they're on the closing count`);
+      };
+    } });
+};
 /* ════════════ RECORD (+) ════════════ */
 ACT.record = () => openSheet({ title:'Record', sub:'What happened?', body: `
   <div class="rmain">
@@ -2495,6 +2685,7 @@ ACT.record = () => openSheet({ title:'Record', sub:'What happened?', body: `
     <button class="r-add" data-act="quick" data-m="add"><b>+</b>Received</button>
     <button class="r-count" data-act="quick" data-m="count"><b>≡</b>Count</button>
     <button class="r-waste" data-act="quick" data-m="waste"><b>🗑</b>Wasted</button>
+    <button class="r-prep" data-act="prep"><b>🍳</b>Made / prepped ahead</button>
   </div>
   <div class="sec">More</div>
   <div class="list">
@@ -2743,6 +2934,12 @@ function itemForm(id){
       <div class="f"><label>Cost per unit ₹</label><input id="ifRate" inputmode="decimal" value="${esc(v('rate'))}" placeholder="from bills"></div>
     </div>
     <button class="toggle ${it && it.daily ? 'on' : ''}" id="ifDaily" type="button"><span class="sw"></span><span class="tx">Count every night<small>Shows on the closing count list</small></span></button>
+    <button class="toggle ${it && it.prep ? 'on' : ''}" id="ifPrep" type="button"><span class="sw"></span><span class="tx">Made in the kitchen<small>Boiled / cooked ahead — leftovers carry to the next day</small></span></button>
+    <div id="ifPrepWrap" class="${it && it.prep ? '' : 'hide'}">
+      <div class="f"><label>Made from (raw stock)</label><select id="ifPrepFrom">${prepRawOptions(it && it.prep ? it.prep.from : '', id)}</select></div>
+      <div class="f2"><div class="f"><label>Raw used for 1 made</label><input id="ifPrepRatio" inputmode="decimal" value="${esc(it && it.prep && it.prep.ratio ? it.prep.ratio : 1)}"></div>
+        <div class="f"><label>Keep for (days)</label><input id="ifPrepLife" inputmode="numeric" value="${esc(it && it.prep ? prepLife(it) : 1)}"></div></div>
+    </div>
     <div class="f"><label>Notes</label><textarea id="ifNotes" rows="2" placeholder="optional">${esc(v('notes'))}</textarea></div>
     ${it && Object.keys(itemAltUnits(it)).length ? `<div class="sec">Other units taught to this item</div><div class="list">${Object.entries(itemAltUnits(it)).map(([k, f]) => `<div class="li"><div class="mid"><div class="t">1 ${esc(unitOne(k))} = ${fmtNum(f)} ${esc(it.unit || '')}</div></div><button class="btn sm danger" data-act="rmAlt" data-id="${id}" data-u="${esc(k)}">Remove</button></div>`).join('')}</div>` : ''}
     ${it ? `<button class="btn danger block" data-act="deleteItem" data-id="${id}" style="margin-top:8px">Delete item</button>` : ''}`,
@@ -2752,6 +2949,8 @@ function itemForm(id){
       $('#ifUnit').onchange = () => { if ($('#ifUnit').value === '__new'){ const n = canonUnit(prompt('New unit (one word, e.g. crates):') || ''); if (n){ rememberUnit(n); $('#ifUnit').insertAdjacentHTML('afterbegin', `<option>${esc(n)}</option>`); $('#ifUnit').value = n; } else $('#ifUnit').value = cu; } sync(); };
       $('#ifCat').onchange = () => { if ($('#ifCat').value === '__new'){ const n = String(prompt('New category (an emoji at the front helps):') || '').trim(); if (n){ $('#ifCat').insertAdjacentHTML('afterbegin', `<option>${esc(n)}</option>`); $('#ifCat').value = n; } else $('#ifCat').value = v('category'); } };
       $('#ifDaily').onclick = () => $('#ifDaily').classList.toggle('on');
+      $('#ifPrep').onclick = () => { const on = $('#ifPrep').classList.toggle('on'); $('#ifPrepWrap').classList.toggle('hide', !on);
+        if (on){ if (!$('#ifCat').value){ if (!$$('#ifCat option').some(o => o.value === PREP_CATEGORY)) $('#ifCat').insertAdjacentHTML('afterbegin', `<option>${esc(PREP_CATEGORY)}</option>`); $('#ifCat').value = PREP_CATEGORY; } $('#ifDaily').classList.add('on'); } };
       $('#ifQty').oninput = () => $('#ifReasonWrap').classList.toggle('hide', !it || Number($('#ifQty').value) === qtyOf(it));
       $('#ifName').oninput = () => { const k = normItemName($('#ifName').value); const hit = k && itemsList().find(([x, o]) => x !== id && normItemName(o.name) === k); $('#ifDup').innerHTML = hit ? `⚠️ Already exists: <a href="#" data-act="item" data-id="${hit[0]}">${esc(hit[1].name)}</a>` : ''; };
       UI.ifIcon = it && it.icon ? it.icon : '';
@@ -2776,6 +2975,9 @@ async function saveItemForm(id){
   const num = s => s === '' ? null : Number(s);
   const data = { name, unit, category: $('#ifCat').value === '__new' ? '' : $('#ifCat').value, supplier: $('#ifSup').value.trim(), lowAt: num($('#ifLow').value.trim()),
     rate: num($('#ifRate').value.trim()), notes: $('#ifNotes').value.trim(), daily: $('#ifDaily').classList.contains('on'), icon: UI.ifIcon || null };
+  if ($('#ifPrep').classList.contains('on')){ const ra = Number($('#ifPrepRatio').value), lf = Number($('#ifPrepLife').value);
+    data.prep = { from: $('#ifPrepFrom').value || null, ratio: ra > 0 ? r3(ra) : 1, life: lf >= 0 && $('#ifPrepLife').value !== '' ? Math.round(lf) : 1 }; }
+  else data.prep = null;
   let packUnit = null, packSize = null;
   if (isContainerUnit(unit)){ const ps = Number($('#ifPackSize').value); if (ps > 0){ packSize = r3(ps); packUnit = canonUnit($('#ifPackUnit').value); } }
   data.packUnit = packUnit; data.packSize = packSize;
@@ -2848,11 +3050,11 @@ PAGES.closing = {
     let html = seg + status + '<div id="closeSum"></div><div class="list">', last = null;
     for (const [id, it] of items){
       if ((it.category || '') !== last){ last = it.category || ''; html += `<div class="li-group">${esc(last || 'Uncategorised')}</div>`; }
-      const counted = itemMoves(it).some(m => m.ds === todayStr() && m.kind === 'count');
-      html += `<div class="li"><div class="ic iic">${esc(itemIcon(it))}</div><div class="mid"><div class="t">${esc(stripEmoji(it.name) || it.name)}</div><div class="s" id="cg_${id}">Expected ${hasQty(it) ? fmtNum(qtyOf(it)) : '—'} ${esc(it.unit || '')}${counted ? ' · counted today ✓' : ''}</div></div>
+      const counted = itemMoves(it).some(m => m.ds === todayStr() && (m.kind === 'count' || (it.prep && m.e.reason === 'used — closing count')));
+      html += `<div class="li"><div class="ic iic">${esc(itemIcon(it))}</div><div class="mid"><div class="t">${esc(stripEmoji(it.name) || it.name)}</div><div class="s" id="cg_${id}">${it.prep ? 'Left over? ' : ''}Expected ${hasQty(it) ? fmtNum(qtyOf(it)) : '—'} ${esc(it.unit || '')}${counted ? ' · counted today ✓' : ''}</div></div>
         <input class="inp cl-in" data-id="${id}" inputmode="decimal" placeholder="${hasQty(it) ? fmtNum(qtyOf(it)) : '—'}" value="${esc(UI.closeDraft[id] ?? '')}" style="width:86px;text-align:center;font-weight:800;height:42px"><span class="muted" style="width:40px;font-size:12px">${esc(it.unit || '')}</span></div>`;
     }
-    return html + `</div><button class="btn primary block" data-act="saveClosing" style="height:52px">Save closing count</button><p class="note">The counted number becomes the stock. Any gap against what the app expected is recorded and shows under Gaps.</p>`;
+    return html + `</div><button class="btn primary block" data-act="saveClosing" style="height:52px">Save closing count</button><p class="note">The counted number becomes the stock. Any gap against what the app expected is recorded and shows under Gaps. For 🍳 prepped items, count what's left over — the drop is logged as used and the rest carries to tomorrow.</p>`;
   },
   after(){
     $$('.cl-in').forEach(inp => inp.oninput = () => { UI.closeDraft[inp.dataset.id] = inp.value; closeGap(inp.dataset.id); closeSummary(); });
@@ -2864,12 +3066,13 @@ function closeGap(id){
   const v = UI.closeDraft[id], exp = qtyOf(it), u = esc(it.unit || '');
   if (v == null || v === '' || isNaN(Number(v))){ el.innerHTML = `Expected ${hasQty(it) ? fmtNum(exp) : '—'} ${u}`; return; }
   const gap = r3(Number(v) - exp);
+  if (it.prep && gap < 0){ el.innerHTML = `<span style="color:var(--violet);font-weight:700">Used ${fmtNum(-gap)} ${u}</span> · ${Number(v) > 0 ? fmtNum(Number(v)) + ' carries to tomorrow' : 'all used up'}`; return; }
   el.innerHTML = gap === 0 ? `<span style="color:var(--green)">✓ Matches ${fmtNum(exp)} ${u}</span>` : gap < 0 ? `<span style="color:var(--red);font-weight:700">Short ${fmtNum(-gap)} ${u}</span> · expected ${fmtNum(exp)}` : `<span style="color:var(--blue);font-weight:700">+${fmtNum(gap)} ${u} extra</span> · expected ${fmtNum(exp)}`;
 }
 function closeSummary(){
   const el = $('#closeSum'); if (!el) return;
   let short = 0, over = 0, match = 0;
-  for (const [id, it] of closingItems()){ const v = UI.closeDraft[id]; if (v == null || v === '' || isNaN(Number(v))) continue; const g = r3(Number(v) - qtyOf(it)); if (g < 0) short++; else if (g > 0) over++; else match++; }
+  for (const [id, it] of closingItems()){ const v = UI.closeDraft[id]; if (v == null || v === '' || isNaN(Number(v))) continue; const g = r3(Number(v) - qtyOf(it)); if (g < 0 && it.prep) match++; else if (g < 0) short++; else if (g > 0) over++; else match++; }
   const n = short + over + match;
   el.innerHTML = n ? `<div class="preview ${short ? 'bad' : 'good'}">${short ? `⚠ ${short} short` : '✓ All match so far'} · ${match} match${over ? ` · ${over} higher` : ''} · ${n} of ${closingItems().length} counted</div>` : '';
 }
@@ -2881,7 +3084,13 @@ ACT.saveClosing = async () => {
     const raw = UI.closeDraft[id]; if (raw == null || raw === '' || isNaN(Number(raw))) continue;
     const nq = Number(raw), cur = hasQty(it) ? Number(it.quantity) : null; if (cur === nq) continue;
     it.quantity = nq; it.updatedAt = Date.now();
-    const diff = cur == null ? null : r3(nq - cur); if (diff != null && diff < 0) short++;
+    const diff = cur == null ? null : r3(nq - cur);
+    if (it.prep && diff != null && diff < 0){
+      addLogEntry('inventory', 'update', it.name, `used ${-diff} ${it.unit || ''} (from closing count by ${user}) — ${cur} → ${nq} ${it.unit || ''}${nq > 0 ? ' · ' + nq + ' carried to tomorrow' : ''}`,
+        { category: it.category || '', beforeQty: cur, afterQty: nq, unit: it.unit || '', reason: 'used — closing count', kind: '' });
+      changed++; continue;
+    }
+    if (diff != null && diff < 0) short++;
     addLogEntry('inventory', 'update', it.name, `closing count by ${user} — ${cur ?? '—'} ${it.unit || ''} → ${nq} ${it.unit || ''}${diff ? (diff < 0 ? ` — SHORT ${-diff} ${it.unit || ''} vs expected` : ` — ${diff} ${it.unit || ''} more than expected`) : ''}`,
       { category: it.category || '', beforeQty: cur, afterQty: nq, unit: it.unit || '', reason: 'daily closing count', kind: 'count' });
     changed++;
@@ -2953,7 +3162,7 @@ PAGES.sales = {
         ${chk.items.filter(x => x.missing || x.exp || x.actual).map(x => {
           if (x.missing) return `<div class="alert gray"><div class="ai">?</div><div><div class="at">${esc(x.name)}</div><div class="as">Linked stock item no longer exists — fix it in the portion chart.</div></div></div>`;
           const v = verdict(x.exp, x.actual), u = esc(x.unit);
-          return `<div class="alert ${v.cls}"><div class="ai">⚖️</div><div style="flex:1"><div class="at">${esc(x.name)}</div><div class="as">Sales need <b>${fmtNum(x.exp)} ${u}</b> · stock shows <b>${fmtNum(x.actual)} ${u}</b> gone${x.waste ? ` (incl. ${fmtNum(x.waste)} wasted)` : ''}${x.short ? ` (incl. ${fmtNum(x.short)} short at count)` : ''}.<br>${v.txt}
+          return `<div class="alert ${v.cls}"><div class="ai">⚖️</div><div style="flex:1"><div class="at">${esc(x.name)}</div><div class="as">Sales need <b>${fmtNum(x.exp)} ${u}</b> · stock shows <b>${fmtNum(x.actual)} ${u}</b> gone${x.fromPrep ? ` (incl. ${fmtNum(x.fromPrep)} from cooked/prepped)` : ''}${x.waste ? ` (incl. ${fmtNum(x.waste)} wasted)` : ''}${x.short ? ` (incl. ${fmtNum(x.short)} short at count)` : ''}.<br>${v.txt}
             ${x.bad.length ? `<br><small>⚠ Not counted: ${x.bad.map(p => esc(p.group + ' ' + p.name)).join(', ')} — portion unit doesn't match the item's unit.</small>` : ''}
             ${x.handover != null ? `<br><small>☀️ Day: need ${fmtNum(x.expDay)}, went ${fmtNum(x.dayAct)} · 🌙 Night: need ${fmtNum(x.expNight)}, went ${fmtNum(x.nightAct)} (split by the 6 pm count)</small>` : ''}</div></div></div>`; }).join('')}
       </div>
@@ -3168,7 +3377,7 @@ ACT.roRulesSave = async () => { const p = s => $(s).value === '' ? null : Number
 /* ---------- which stock rises count as deliveries ---------- */
 ACT.orderReview = () => {
   const rows = []; for (const [id, e] of Object.entries(state.activityLog)){
-    if (e.section !== 'inventory' || (e.action !== 'add' && e.action !== 'update') || e.afterQty == null || !e.ts || isCountCorrection(e)) continue;
+    if (e.section !== 'inventory' || (e.action !== 'add' && e.action !== 'update') || e.afterQty == null || !e.ts || isCountCorrection(e) || e.kind === 'prep') continue;
     const d = Number(e.afterQty) - (e.beforeQty == null ? 0 : Number(e.beforeQty)); if (d > 0) rows.push({ id, e, d }); }
   rows.sort((a,b) => b.e.ts - a.e.ts);
   openSheet({ title:'Deliveries review', sub:'Rule out typo fixes so they stop counting as orders', full:true, body: `<div class="list">${rows.slice(0, 200).map(r => { const off = !!state.orderExclusions[r.id]; return `<div class="li"><div class="mid"><div class="t">${esc(r.e.itemName)}</div><div class="s wrap">${esc(dayMonth(r.e.ts))} · ${esc(r.e.detail || '')}</div></div><div class="r"><div class="q">+${fmtNum(r.d)}</div><button class="btn sm ${off ? 'danger' : 'ghost'}" data-act="toggleExcl" data-id="${r.id}">${off ? 'Ruled out' : 'Not an order'}</button></div></div>`; }).join('')}</div>` });
@@ -3258,6 +3467,7 @@ PAGES.reports = {
         ${tile('@sales','⚖️','violet','Sales vs stock','What shift sales needed vs what left the shelf', chk ? `<span class="pill red">${chk}</span>` : '')}
         ${tile('gaps','📋','blue','Count gaps','Items that keep coming up short at closing', shorts ? `<span class="pill red">${shorts}</span>` : '')}
         ${tile('waste','🗑','amber','Waste log','Everything written off, with reasons')}
+        ${tile('leftover','🍳','violet','Leftovers','Made vs used vs thrown — what to make less of', (() => { const n = leftoverRows().filter(x => x.lo.stale).length; return n ? `<span class="pill red">${n}</span>` : ''; })())}
       </div>
       <div class="sec">Usage & money</div>
       <div class="list">
@@ -3276,7 +3486,7 @@ PAGES.reports = {
 };
 const REP = {};
 PAGES.rep = {
-  title: ctx => ({ charts:'Visual overview', overuse:'Over-use', gaps:'Count gaps', waste:'Waste log', daily:'Daily usage', month:'Bought vs used', intake:'Purchases', value:'Stock value', expenses:'Cash expenses', notes:'Kitchen notes', history:'Activity history' })[String(ctx.id).split(':')[0]] || 'Report',
+  title: ctx => ({ charts:'Visual overview', overuse:'Over-use', gaps:'Count gaps', leftover:'Leftovers', waste:'Waste log', daily:'Daily usage', month:'Bought vs used', intake:'Purchases', value:'Stock value', expenses:'Cash expenses', notes:'Kitchen notes', history:'Activity history' })[String(ctx.id).split(':')[0]] || 'Report',
   actions: ctx => { const k = String(ctx.id).split(':')[0]; return k === 'expenses' ? `<button class="top-btn" data-act="newExpense">${ICON.plus}</button>` : k === 'notes' ? `<button class="top-btn" data-act="newNote">${ICON.plus}</button>` : ''; },
   render(ctx){ const [k, arg] = String(ctx.id).split(':'); return REP[k] ? REP[k](arg) : emptyState('🤷', 'Unknown report'); },
   after(ctx){ const k = String(ctx.id).split(':')[0]; if (REP[k + 'After']) REP[k + 'After'](); }
@@ -3302,6 +3512,34 @@ REP.overuse = () => {
 };
 ACT.overDays = a => { UI.overDays = Number(a.dataset.n); render(); };
 REP.gaps = () => gapsHTML();
+/* leftovers */
+UI.loDays = 14;
+REP.leftover = () => {
+  const days = UI.loDays, today = todayStr(), since = addDaysStr(today, -(days - 1)), now = leftoverRows();
+  const rows = prepItems().map(([id, it]) => {
+    let made = 0, used = 0, waste = 0; const madeDays = new Set();
+    for (const m of itemMoves(it)){ if (m.ds < since) continue;
+      if (m.kind === 'prep' && m.delta > 0){ made += m.delta; madeDays.add(m.ds); } else if (m.kind === 'used') used -= m.delta; else if (m.kind === 'waste') waste -= m.delta; }
+    let leftSum = 0, carriedDays = 0; for (let i = 1; i <= days; i++){ const c = closingOn(it, addDaysStr(today, -i)); leftSum += Math.max(0, c); if (c > 0) carriedDays++; }
+    const rt = rateFor(it);
+    return { id, it, made: r3(made), used: r3(used), waste: r3(waste), avgLeft: r3(leftSum / days), carriedDays, perBatch: madeDays.size ? made / madeDays.size : 0, wasteVal: rt ? rt.rate * waste : 0 };
+  }).sort((a,b) => (!!b.made - !!a.made) || b.wasteVal - a.wasteVal || b.waste - a.waste || b.avgLeft - a.avgLeft || b.made - a.made);
+  const wasteVal = rows.reduce((t, r) => t + r.wasteVal, 0);
+  if (!rows.length) return emptyState('🍳', 'No prepped items yet', '<br><button class="btn primary" data-act="prepSetup">Set up prepped items</button>');
+  return `<div class="preview info">Log <b>🍳 Made</b> when something is boiled or cooked ahead, and count what's left at closing. The drop counts as used and the rest carries to the next day. Throw-outs go in 🗑 Wasted.</div>
+    <div class="sec" style="margin-top:6px">Left right now</div>
+    ${now.length ? leftoverListHTML(now) : '<div class="okline">✓ Nothing left over</div>'}
+    <div class="seg" style="margin-top:14px">${[7,14,30].map(n => `<button class="${UI.loDays === n ? 'on' : ''}" data-act="loDays" data-n="${n}">${n} days</button>`).join('')}</div>
+    <div class="grid2" style="margin-bottom:12px"><div class="stat amber"><div class="k">Leftovers wasted</div><div class="v">${fmtMoney(wasteVal)}</div><div class="d">at cost, ${days} days</div></div>
+      <div class="stat"><div class="k">Items carried over</div><div class="v">${rows.filter(r => r.carriedDays).length}</div><div class="d">of ${rows.length} prepped items</div></div></div>
+    <div class="list">${rows.map(r => { const u = esc(r.it.unit || ''), wp = r.made ? Math.round(r.waste / r.made * 100) : 0;
+      const hint = r.made && r.waste && wp >= 10 ? `<span class="pill red">${wp}% thrown</span>` : r.perBatch && r.avgLeft > r.perBatch * 0.3 ? '<span class="pill amber">Make less</span>' : r.made ? '<span class="pill green">OK</span>' : '';
+      return `<button class="li" data-act="item" data-id="${r.id}"><div class="ic iic">${esc(itemIcon(r.it))}</div><div class="mid"><div class="t">${esc(stripEmoji(r.it.name) || r.it.name)}</div>
+        <div class="s wrap">Made ${fmtNum(r.made)} · used ${fmtNum(r.used)} · wasted ${fmtNum(r.waste)} ${u}<br>Usually ${fmtNum(r.avgLeft)} ${u} left at closing · carried over on ${r.carriedDays} of ${days} nights</div></div><div class="r">${hint}</div></button>`; }).join('')}</div>
+    <p class="note"><b>Make less</b> means on average more than a third of a batch is still there at closing. <button class="link" data-act="prepSetup">Add or change prepped items</button></p>`;
+};
+ACT.loDays = a => { UI.loDays = Number(a.dataset.n); render(); };
+
 
 /* waste */
 REP.waste = () => {
@@ -3367,7 +3605,7 @@ ACT.intakeGo = a => { UI.intakeDate = a.dataset.ds; render(); };
 UI.chartDays = 30;
 function healthSegs(){
   const rows = buildReorderRows(), c = { crit:0, soon:0, ok:0, idle:0, nodata:0 };
-  for (const r of rows){ if (r.out || r.status === 'crit') c.crit++; else if (r.status === 'soon') c.soon++; else if (r.status === 'idle') c.idle++; else if (r.status === 'ok' || r.cover != null) c.ok++; else c.nodata++; }
+  for (const r of rows){ if (r.it.prep) continue; if (r.out || r.status === 'crit') c.crit++; else if (r.status === 'soon') c.soon++; else if (r.status === 'idle') c.idle++; else if (r.status === 'ok' || r.cover != null) c.ok++; else c.nodata++; }
   return [
     { label:'Order now', value:c.crit, color:'var(--red)', act:'data-act="tab" data-tab="orders"' },
     { label:'Due soon', value:c.soon, color:'var(--amber)', act:'data-act="tab" data-tab="orders"' },
@@ -3610,7 +3848,7 @@ function xlDateFromText(t){
   return '';
 }
 
-ACT.openImport = () => { Object.assign(XL, { grid:[], rows:[], mode:'add', priceIsTotal:false, applyPrices:false, dateStr: todayStr(), label:'', fingerprint:'', wb:null });
+ACT.openImport = () => { Object.assign(XL, { grid:[], rows:[], mode:'add', priceIsTotal:false, applyPrices:false, dateStr: todayStr(), label:'', fingerprint:'', wb:null, preset:false });
   openSheet({ title:'Add a bill or list', sub:'Paste text from WhatsApp, or pick an Excel / CSV file', full:true, body: `
     <div class="f"><label>Paste the list</label><textarea id="xlPaste" rows="8" placeholder="Onions 5 kg 175&#10;Tomato 3 kg 90&#10;Chicken boneless 4 kg 1120"></textarea></div>
     <p class="note">Each row is matched to your stock by name (spelling slips included). Nothing changes until you confirm on the next screen, and the whole import can be undone.</p>`,
@@ -3636,16 +3874,16 @@ function xlReview(){
     <div class="f"><label>These quantities are…</label><div class="seg" id="xlMode">${[['add','Received'],['use','Used'],['set','A count'],['none','Just items']].map(([m, l]) => `<button type="button" data-m="${m}" class="${XL.mode === m ? 'on' : ''}">${l}</button>`).join('')}</div></div>
     <div class="f2"><div class="f"><label>Date</label><input type="date" id="xlDate" value="${XL.dateStr}" max="${todayStr()}"></div>
       <div class="f"><label>Sheet</label>${XL.wb && XL.wb.SheetNames.length > 1 ? `<select id="xlSheet">${selectOptions(XL.wb.SheetNames, XL.sheet)}</select>` : `<input disabled value="${esc(XL.wb ? XL.sheet : 'pasted')}">`}</div></div>
-    <button class="toggle ${XL.priceIsTotal ? 'on' : ''}" type="button" id="xlTot"><span class="sw"></span><span class="tx">Price column is the line total<small>Divide it by the quantity to get the rate</small></span></button>
+    ${XL.preset ? `<div class="preview info">Rows with an empty qty only had a ₹ amount in the chat — type the quantity, or leave it empty to record just the money. Curd &amp; paneer (one bill for both) and the cash paid for milk start as skipped — tap <b>Keep</b> to include them.</div>` : `<button class="toggle ${XL.priceIsTotal ? 'on' : ''}" type="button" id="xlTot"><span class="sw"></span><span class="tx">Price column is the line total<small>Divide it by the quantity to get the rate</small></span></button>`}
     <button class="toggle ${XL.applyPrices ? 'on' : ''}" type="button" id="xlApply"><span class="sw"></span><span class="tx">Save these prices on the items<small>Otherwise what was paid is only recorded against the delivery</small></span></button>
-    <details class="card flat" style="padding:10px 12px"><summary style="font-weight:700;font-size:13px">Columns</summary><div class="f2" style="margin-top:10px">${['name','qty','unit','price','supplier'].map(k => `<div class="f"><label>${k}</label><select data-col="${k}">${xlColOptions(XL.cols[k])}</select></div>`).join('')}</div></details>
+    ${XL.preset ? '' : `<details class="card flat" style="padding:10px 12px"><summary style="font-weight:700;font-size:13px">Columns</summary><div class="f2" style="margin-top:10px">${['name','qty','unit','price','supplier'].map(k => `<div class="f"><label>${k}</label><select data-col="${k}">${xlColOptions(XL.cols[k])}</select></div>`).join('')}</div></details>`}
     <div id="xlRows">${xlRowsHTML()}</div>`,
     foot:`<button class="btn ghost" data-act="openImport">Back</button><button class="btn primary" style="flex:1" data-act="xlCommit">Add to stock</button>`,
     mount(){
       $$('#xlMode button').forEach(b => b.onclick = () => { XL.mode = b.dataset.m; $$('#xlMode button').forEach(x => x.classList.toggle('on', x === b)); });
       $('#xlDate').onchange = e => XL.dateStr = e.target.value || todayStr();
       if ($('#xlSheet')) $('#xlSheet').onchange = e => { xlLoadSheet(e.target.value); xlReview(); };
-      $('#xlTot').onclick = () => { XL.priceIsTotal = !XL.priceIsTotal; xlBuildRows(); xlReview(); };
+      if ($('#xlTot')) $('#xlTot').onclick = () => { XL.priceIsTotal = !XL.priceIsTotal; xlBuildRows(); xlReview(); };
       $('#xlApply').onclick = () => { XL.applyPrices = !XL.applyPrices; $('#xlApply').classList.toggle('on', XL.applyPrices); };
       $$('[data-col]').forEach(s => s.onchange = () => { XL.cols[s.dataset.col] = Number(s.value); xlBuildRows(); $('#xlRows').innerHTML = xlRowsHTML(); });
       const box = $('#xlRows');
@@ -3729,6 +3967,7 @@ PAGES.settings = {
       <div class="list">
         <button class="li" data-act="roRules"><div class="ic">⚙️</div><div class="mid"><div class="t">Reorder rules</div><div class="s">Delivery time, buffer, order size</div></div>${ICON.chev}</button>
         <button class="li" data-act="lowByUnit"><div class="ic">⚠️</div><div class="mid"><div class="t">Low-stock levels by unit</div><div class="s">Set once for every kg item, every packet item…</div></div>${ICON.chev}</button>
+        <button class="li" data-act="prepSetup"><div class="ic">🍳</div><div class="mid"><div class="t">Prepped items</div><div class="s">${prepItems().length} set up · boiled / cooked ahead, leftovers carried over</div></div>${ICON.chev}</button>
         <button class="li" data-act="editPortions"><div class="ic">🍗</div><div class="mid"><div class="t">Portion chart</div><div class="s">What one plate or biryani takes from stock</div></div>${ICON.chev}</button>
         <button class="li" data-act="orderReview"><div class="ic">📦</div><div class="mid"><div class="t">Deliveries review</div><div class="s">Stop typo fixes counting as orders</div></div>${ICON.chev}</button>
         <button class="li" data-act="go" data-page="closing"><div class="ic">🌙</div><div class="mid"><div class="t">Nightly count items</div><div class="s">${closingItems().length} items chosen</div></div>${ICON.chev}</button>
@@ -3738,6 +3977,8 @@ PAGES.settings = {
       <div class="list">
         <button class="li" data-act="backupJson"><div class="ic">💾</div><div class="mid"><div class="t">Download a backup</div><div class="s">Everything, as one JSON file</div></div></button>
         <button class="li" data-act="addStandard"><div class="ic">📋</div><div class="mid"><div class="t">Add missing standard items</div><div class="s">${STANDARD_ITEMS.length} common kitchen items, at zero stock</div></div></button>
+        ${(() => { const d = (state.xlImports || {})[DEC1_FP]; return `<button class="li" data-act="dec1Bills"><div class="ic">🧾</div><div class="mid"><div class="t">Add 1 Dec purchases</div><div class="s">${d ? `Added ✓ ${esc(shortDay(dateStrFromTs(d.ts)))} by ${esc(d.by || 'someone')}` : `${DEC1_ROWS.length} lines from the Expenditure bills chat — review, then save`}</div></div>${ICON.chev}</button>`; })()}
+        ${isOwnerName() ? `<button class="li" data-act="freshStart"><div class="ic">🧹</div><div class="mid"><div class="t" style="color:var(--red)">Fresh start</div><div class="s">Clear all history and enter the stock you have now</div></div>${ICON.chev}</button>` : ''}
       </div>
       <p class="note">Same data as the old inventory app (${esc(FIREBASE_PATH)}), so both can be used during the switch. ${Object.keys(state.activityLog).length} log entries · ${itemsList().length} items.</p>`;
   },
@@ -3775,6 +4016,130 @@ ACT.lowSave = async () => {
   addLogEntry('inventory', 'update', 'Low-stock alerts', `set by unit for ${n} items`, {});
   closeSheet(); await saveState(); render(); toast(`Low level set on ${n} items`);
 };
+/* ════════════ 1 DEC PURCHASES (from the "Expenditure bills" WhatsApp group) ════════════
+   Opens the normal bill-review screen already filled in, dated 1 Dec 2026, as Received.
+   Each row is matched to stock by name; nothing changes until "Add to stock", and it can be undone. */
+const DEC1_FP = 'preset|whatsapp-bills|2026-12-01';
+const C_VEG = '🥬 Vegetables', C_MEAT = '🥩 Meat & Seafood', C_GRAIN = '🌾 Grains, Rice & Flours', C_DAL = '🫘 Dals & Pulses',
+  C_DAIRY = '🥛 Dairy', C_SPICE = '🌶️ Spices & Masalas', C_SAUCE = '🍅 Sauces & Condiments', C_CLEAN = '🧴 Cleaning & Household Supplies';
+// [name, qty, unit, ₹ paid, category if new, extras]
+const DEC1_ROWS = [
+  ['Onions', 114, 'kg', 6042, C_VEG, { supplier:'Sri Sai Baba Onions Traders' }],
+  ['Tomatoes', 5, 'kg', 150, C_VEG],
+  ['Tomatoes', null, 'kg', 300, C_VEG],
+  ['Capsicum', 1, 'kg', 80, C_VEG],
+  ['Capsicum', 2, 'kg', 140, C_VEG],
+  ['Potato', 20, 'kg', 200, C_VEG],
+  ['Potato', null, 'kg', 240, C_VEG],
+  ['Green Chilli', 6.6, 'kg', 160, C_VEG],
+  ['Bottle Gourd / Sorakaya', 20, 'kg', 150, C_VEG],
+  ['Cabbage', 16, 'kg', 240, C_VEG],
+  ['Lemon', 100, 'pieces', 400, C_VEG],
+  ['Coconut / Kobbarikaya', 6, 'pieces', 200, C_VEG],
+  ['Kothimeera / Coriander Leaves', null, 'kg', 100, C_VEG],
+  ['Pudina / Mint', null, 'kg', 50, C_VEG],
+  ['Spinach / Palakura', null, 'kg', 40, C_VEG],
+  ['Eggs', 150, 'pieces', 1100, C_MEAT],
+  ['Eggs', 90, 'pieces', 520, C_MEAT],
+  ['Peanuts', 15, 'kg', 2325, C_DAL],
+  ['Urad Daal / Minapa Pappu', 10, 'kg', 1500, C_DAL],
+  ['Putnalu / Roasted Chana', 10, 'kg', 1150, C_DAL],
+  ['Chana Daal', 2, 'kg', 300, C_DAL],            // ₹300 was for chana daal + ½ kg menthulu together
+  ['Menthulu / Methi Seeds', 0.5, 'kg', null, C_SPICE],
+  ['Poha / Atukulu', 1, 'kg', 65, C_GRAIN],
+  ['Jeera / Cumin', 1, 'kg', 320, C_SPICE],
+  ['Fennel Seeds / Saunf', 1, 'kg', 256, C_SPICE], // ₹256 was for sompu 1 kg + mishri ½ kg together
+  ['Mishri', 0.5, 'kg', null, C_SAUCE],
+  ['Fennel Seeds / Saunf', null, 'kg', 260, C_SPICE], // separate "Sompu 260/-" message — skip if it's the same purchase
+  ['Salt', 25, 'kg', 250, C_SPICE],
+  ['Tamarind', 2, 'kg', 280, C_SAUCE],
+  ['Bellam / Jaggery', 2, 'kg', 140, C_SAUCE],
+  ['Surf / Detergent Powder', 20, 'kg', 720, C_CLEAN],
+  ['Curd & Paneer (one bill)', null, 'kg', 3200, C_DAIRY, { drop:true }],
+  ['Milk (cash paid)', null, 'L', 8000, C_DAIRY, { drop:true }],
+];
+function presetRow(i, name, qty, unit, total, cat, extra){
+  extra = extra || {};
+  const r = { rid:'p' + i, name, qty, unit: canonUnit(unit), baseUnit:'', price: qty && total ? r3(total / qty) : null, total, supplier: extra.supplier || '',
+    category:'', matchId:null, drop: !!extra.drop, suggestions:null };
+  const ex = xlFindExisting(name);
+  if (ex) xlMatch(r, ex);
+  else { const std = xlFindStandard(name); r.category = std ? std.category : cat; r.suggestions = xlSuggest(name); }
+  return r;
+}
+ACT.dec1Bills = () => {
+  Object.assign(XL, { grid:[], wb:null, cols:{}, headerRow:-1, mode:'add', priceIsTotal:false, applyPrices:false, dateStr:'2026-12-01',
+    label:'Expenditure bills (WhatsApp) · 1 Dec', fingerprint: DEC1_FP, preset:true });
+  XL.rows = DEC1_ROWS.map((r, i) => presetRow(i, ...r));
+  closeSheet(); xlReview();
+};
+
+/* ════════════ FRESH START — clear history, keep items, enter today's stock ════════════ */
+ACT.freshStart = () => {
+  if (!isOwnerName()){ toast('Only an owner can clear history'); return; }
+  UI.fsBlank = 'keep';
+  const rows = itemsList().sort((a,b) => catName(a[1].category).localeCompare(catName(b[1].category)) || a[1].name.localeCompare(b[1].name));
+  const nLog = Object.keys(state.activityLog).length, nSales = Object.keys(state.salesLog).length, dec1 = !!(state.xlImports || {})[DEC1_FP];
+  let list = '<div class="list" id="fsList">', last = null;
+  for (const [id, it] of rows){
+    if ((it.category || '') !== last){ last = it.category || ''; list += `<div class="li-group">${esc(last || 'Uncategorised')}</div>`; }
+    const now = hasQty(it) ? fmtNum(qtyOf(it)) : '—';
+    list += `<div class="li fs-row" data-q="${esc((it.name + ' ' + (it.category || '')).toLowerCase())}"><div class="ic iic">${esc(itemIcon(it))}</div>
+      <div class="mid"><div class="t">${esc(stripEmoji(it.name) || it.name)}</div><div class="s">App says ${now} ${esc(it.unit || '')}</div></div>
+      <input class="inp fs-in" data-id="${id}" inputmode="decimal" placeholder="${now}" style="width:86px;text-align:center;font-weight:800;height:42px"><span class="muted" style="width:40px;font-size:12px">${esc(it.unit || '')}</span></div>`;
+  }
+  list += '</div>';
+  openSheet({ title:'Fresh start', sub:'Clear all history and start from the stock you have now', full:true, body: `
+    <div class="preview bad">This deletes <b>${nLog}</b> history entries${nSales ? `, <b>${nSales}</b> shift-sales entries` : ''}, past closing counts and import records. Items, units, prices, suppliers, low levels, the shopping list and settings stay. A backup file downloads first, and you can undo right after.</div>
+    ${dec1 ? `<div class="preview warn">The 1 Dec purchases are already in, so their entries go too. Type those items' real amounts below to keep them right.</div>` : ''}
+    <div class="f"><label>Boxes left empty</label><div class="seg" id="fsBlank" style="margin-bottom:0"><button type="button" data-v="keep" class="on">Keep the app's number</button><button type="button" data-v="zero">Set to 0</button></div></div>
+    <button class="toggle" id="fsAlso" type="button"><span class="sw"></span><span class="tx">Also clear cash expenses and kitchen notes<small>Off: they stay</small></span></button>
+    <div class="f" style="position:sticky;top:0;background:var(--surface);padding:4px 0 8px;z-index:2;margin:0"><label>Count what's on the shelf now</label><input id="fsQ" type="search" placeholder="Find an item…" autocomplete="off"></div>
+    ${list}`,
+    foot: `<div id="fsSum" class="muted" style="flex:1;font-size:12.5px;align-self:center;line-height:1.35"></div><button class="btn primary" id="fsGo" style="background:var(--red);border-color:var(--red);color:#fff">Clear history</button>`,
+    mount(){
+      const sum = () => { const ins = $$('.fs-in'), n = ins.filter(i => i.value.trim() !== '').length;
+        $('#fsSum').textContent = `${n} of ${ins.length} counted · empty boxes ${UI.fsBlank === 'zero' ? 'go to 0' : 'keep the app’s number'}`; };
+      $('#fsList').addEventListener('input', sum);
+      $$('#fsBlank button').forEach(b => b.onclick = () => { UI.fsBlank = b.dataset.v; $$('#fsBlank button').forEach(x => x.classList.toggle('on', x === b)); sum(); });
+      $('#fsAlso').onclick = () => $('#fsAlso').classList.toggle('on');
+      $('#fsQ').oninput = () => { const q = $('#fsQ').value.trim().toLowerCase();
+        $$('.fs-row').forEach(r => r.classList.toggle('hide', !!q && !r.dataset.q.includes(q))); $$('#fsList .li-group').forEach(g => g.classList.toggle('hide', !!q)); };
+      $('#fsGo').onclick = freshGo; sum();
+    } });
+};
+async function freshGo(){
+  if (!currentUser()){ toast('Pick your name first'); return; }
+  const counts = {};
+  for (const i of $$('.fs-in')){ const v = i.value.trim(); if (v === '') continue; const n = Number(v); if (isNaN(n) || n < 0){ toast('Check the number for one of the items'); i.focus(); return; } counts[i.dataset.id] = r3(n); }
+  const blankZero = UI.fsBlank === 'zero', also = $('#fsAlso').classList.contains('on');
+  const typed = prompt(`This clears all stock history${also ? ', cash expenses and notes' : ''}.\n${Object.keys(counts).length} items counted; empty boxes ${blankZero ? 'go to 0' : 'keep their number'}.\n\nType RESET to continue.`);
+  if (String(typed || '').trim().toUpperCase() !== 'RESET'){ toast('Cancelled — nothing changed'); return; }
+  ACT.backupJson();
+  const snap = JSON.parse(JSON.stringify(state)), rates = unitRateMap(), now = Date.now(), user = currentUser();
+  // keep the last price paid on each item so stock value still works once history is gone
+  for (const [, it] of itemsList()) if (!(Number(it.rate) > 0) && rates[it.name]) it.rate = r3(rates[it.name].rate);
+  const wiped = ['activityLog','salesLog','closingDone','orderExclusions','xlImports','receiptImports'].concat(also ? ['expenses','notes'] : []);
+  for (const k of wiped) state[k] = {};
+  let n = 0, z = 0;
+  for (const [id, it] of itemsList()){
+    const q = id in counts ? counts[id] : blankZero ? 0 : (hasQty(it) ? qtyOf(it) : null);
+    it.quantity = q; it.updatedAt = now; it.lastAddedAt = null; it.lastAddedQty = null;
+    if (q > 0){ n++;
+      addLogEntry('inventory', 'update', it.name, `opening stock after fresh start by ${user} — ${fmtNum(q)} ${it.unit || ''}${id in counts ? ' (counted)' : ''}`,
+        { ts: now, enteredAt: now, category: it.category || '', beforeQty: null, afterQty: q, unit: it.unit || '', reason: 'spot count', kind: 'count' });
+    } else z++;
+  }
+  addLogEntry('inventory', 'update', 'Fresh start', `history cleared by ${user} — ${n} items in stock, ${z} at zero`, { reason: 'fresh start' });
+  for (const k of wiped) queueOp(k, state[k]);      // replace each section whole, instead of thousands of single deletes
+  closeSheet(); await saveState(); goTab('items');
+  toast(`🧹 Fresh start · ${n} items in stock`, async () => {
+    state = snap; normalizeState();
+    for (const k of wiped.concat(['inventoryItems'])) queueOp(k, state[k]);
+    await saveState(); render(); toast('Fresh start undone');
+  });
+}
+
 /* ════════════ BOOT ════════════ */
 function maybeNotify(){
   if (!('Notification' in window) || Notification.permission !== 'granted' || !reminderIsDue()) return;
