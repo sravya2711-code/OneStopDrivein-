@@ -302,7 +302,7 @@ body{overscroll-behavior-y:contain}
 
 <header>
   <div class="syncrow">
-    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v2dec-d</span></div>
+    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v4dec-a</span></div>
   </div>
   <div class="brandrow">
     <div class="brandbox">
@@ -334,7 +334,7 @@ body{overscroll-behavior-y:contain}
       <div class="stat"><div class="k">Spent by UPI</div><div class="v out" id="s_uo">0</div></div>
       <div class="stat" id="s_soBox" style="display:none"><div class="k">Spent from self cash</div><div class="v out" id="s_so">0</div></div>
       <div class="stat wide"><div class="k">Total spent</div><div class="v out" id="s_out">0</div></div>
-      <div class="stat wide" id="s_ownBox" style="display:none"><div class="k">Taken by owner — not expenditure</div><div class="v" id="s_own" style="color:var(--hall)">0</div></div>
+      <div class="stat wide" id="s_ownBox" style="display:none"><div class="k">Handed to owner — not expenditure, still profit</div><div class="v" id="s_own" style="color:var(--hall)">0</div></div>
       <div class="stat wide" id="s_ocBox" style="display:none"><div class="k">Cash given by you — into the box, not income</div><div class="v" id="s_oc" style="color:var(--hall)">0</div></div>
       <div class="stat"><div class="k" id="s_openK">Opening cash</div><div class="v" id="s_open">0</div></div>
       <div class="stat"><div class="k" id="s_closeK">Closing cash</div><div class="v" id="s_close">0</div></div>
@@ -348,6 +348,7 @@ body{overscroll-behavior-y:contain}
       <button class="btn inn" id="btnCol">+ Collection</button>
     </div>
     <div class="btnrow"><button class="btn gold" id="btnOC">₹ Cash given to manager</button></div>
+    <div class="btnrow"><button class="btn" id="btnHO" style="background:var(--hall)">₹ Closing cash to owner</button></div>
     <div class="btnrow"><button class="btn ghost" id="btnDayCopy">Copy today's report</button></div>
 
     <div class="secttl">Food and lodge expenses</div>
@@ -368,8 +369,8 @@ body{overscroll-behavior-y:contain}
     <div id="fxList"></div>
     <div class="btnrow"><button class="btn ghost" id="btnCsvFx">Export food and lodge expenses CSV</button></div>
 
-    <div class="secttl">Taken by owner</div>
-    <div class="sub" style="margin:-3px 4px 8px">Bills in the Owner category. Cash taken from the box still lowers the closing cash, but none of it is counted as expenditure.</div>
+    <div class="secttl">Handed to owner</div>
+    <div class="sub" style="margin:-3px 4px 8px">Closing cash given to you, and any bill in the Owner category. It comes out of the box, so the closing cash goes down — but it is not an expense, so the profit (collected − spent) stays the same.</div>
     <div id="ownList"></div>
 
     <div class="secttl">Cash given to manager</div>
@@ -722,7 +723,7 @@ const FIELD_LABEL = {
   finMode:'Balance by', cleared:'Full amount cleared',
   oc:'Cash given by you', to:'Given to'
 };
-const SKIP_FIELDS = ['id','link','hallLink','hallLinks','fromBooking','post','paid'];
+const SKIP_FIELDS = ['id','link','hallLink','hallLinks','fromBooking','post','paid','toOwner'];
 const snapshot = o => JSON.parse(JSON.stringify(o || {}));
 const showVal = v => (v === undefined || v === null || v === '') ? '—'
   : Array.isArray(v) ? (v.length ? v.map(x => x && typeof x === 'object' ? `${x.n||'Other'} ${x.a||0}` : String(x)).join(', ') : '—')
@@ -1361,9 +1362,11 @@ function entryChooser(){
     <p class="note">Money going out, or money coming in.</p>
     <button class="btn out" id="c_exp" style="margin-bottom:9px">− Expense</button>
     <button class="btn inn" id="c_col" style="margin-bottom:9px">+ Cash &amp; UPI collection</button>
-    <button class="btn gold" id="c_oc">₹ Cash given to manager</button>
+    <button class="btn gold" id="c_oc" style="margin-bottom:9px">₹ Cash given to manager</button>
+    <button class="btn" id="c_ho" style="background:var(--hall)">₹ Closing cash to owner</button>
   `);
   $('#c_oc').onclick = () => ownerCashForm();
+  $('#c_ho').onclick = () => handoverForm();
   $('#c_exp').onclick = () => expenseForm();
   $('#c_col').onclick = () => collectionForm();
 }
@@ -1618,6 +1621,85 @@ function ownerCashForm(id){
   if(e) $('#o_del').onclick = () => del(id, 'cash given');
 }
 
+/* ---- closing cash handed to the owner ----
+   The manager hands the day's closing cash (or part of it) to you. It comes OUT
+   of the food and lodge box, so the closing cash drops by it — but it is not a
+   cost of running the business, so it never counts in Total spent and the profit
+   (Collected − spent) stays exactly where it was.
+   Stored as a cash-out line in the Owner drawings category, so every running
+   balance, the owner list and the reports already treat it correctly. toOwner:1
+   only tells the app to open this form, not the expense form, when tapped. */
+const OWNER_CAT = 'Owner drawings';
+function handoverForm(id){
+  const e = id ? DB.ledger.find(x=>x.id===id) : null;
+  const v = k => e && e[k]!==undefined && e[k]!==null ? e[k] : '';
+  const to0 = e ? (e.to || 'Owner') : 'Owner';
+  /* the box on a day, leaving out the line being edited */
+  const boxAt = d => walkRun(d, r => isFL(r) && r.id !== id);
+  openSheet(`
+    <h2>${e?'Edit cash handed to owner':'Closing cash to owner'}</h2>
+    <p class="note">Cash taken out of the food and lodge box and given to you. The closing cash comes down by this much, but it is <b>not an expense</b> — the profit stays the same.</p>
+    <div class="callout" id="hoBox">
+      <div class="cr"><span class="ck" id="hoK">Closing cash</span><span class="cv" id="hoV">₹0</span></div>
+      <small id="hoNote"></small></div>
+    <div class="f"><label for="h_d">Date</label><input type="date" id="h_d" value="${e?(e.d||istToday()):istToday()}">
+      <div class="chips" style="margin-top:7px">
+        <button type="button" data-hq="0">Today</button>
+        <button type="button" data-hq="1">Yesterday</button>
+        <button type="button" data-hq="2">2 days ago</button>
+      </div></div>
+    <div class="f2">
+      <div class="f"><label for="h_amt">Amount handed over</label><input type="number" inputmode="numeric" id="h_amt" value="${num(v('co'))||''}" placeholder="0"></div>
+      <div class="f"><label for="h_to">Given to</label><input type="text" id="h_to" value="${String(to0).replace(/"/g,'&quot;')}"></div>
+    </div>
+    <button class="btn ghost" type="button" id="h_all" style="height:40px;margin:-2px 0 11px">Hand over all the closing cash</button>
+    <div class="f"><label for="h_ds">Note</label><input type="text" id="h_ds" value="${(v('ds')+'').replace(/"/g,'&quot;')}" placeholder="optional — e.g. collected by Sir"></div>
+    <div class="formula" style="margin:-4px 0 10px">Closing cash goes down · Total spent does not change · Collected − spent (profit) does not change.</div>
+    <button class="btn" id="h_save" style="background:var(--hall)">${e?'Save changes':'Record handover'}</button>
+    ${e?'<div class="btnrow"><button class="btn danger" id="h_del">Delete this handover</button></div>':''}
+  `);
+  const sync = () => {
+    const d = $('#h_d').value || istToday(), box = boxAt(d), a = num($('#h_amt').value);
+    $('#hoK').textContent = 'Closing cash on ' + dLabel(d);
+    $('#hoV').textContent = '₹' + money(box);
+    $('#hoNote').textContent = !a ? 'Everything in the box at the end of this day, before the handover.'
+      : a > box ? 'That is more than the box holds on this day — check the amount.'
+      : 'Leaves ₹' + money(box - a) + ' in the box. Profit is unchanged.';
+    $('#hoBox').style.borderLeftColor = a > box ? 'var(--out)' : 'var(--gold)';
+    document.querySelectorAll('[data-hq]').forEach(b =>
+      b.classList.toggle('on', $('#h_d').value === daysAgo(+b.dataset.hq)));
+  };
+  document.querySelectorAll('[data-hq]').forEach(b =>
+    b.onclick = () => { $('#h_d').value = daysAgo(+b.dataset.hq); sync(); });
+  ['#h_d','#h_amt'].forEach(s => { $(s).oninput = sync; $(s).onchange = sync; });
+  $('#h_all').onclick = () => { $('#h_amt').value = Math.max(0, boxAt($('#h_d').value || istToday())) || ''; sync(); };
+  sync();
+  $('#h_save').onclick = () => {
+    const amt = num($('#h_amt').value);
+    if(!amt){ toast('Enter an amount'); return; }
+    const to = $('#h_to').value.trim() || 'Owner';
+    const rec = { d:$('#h_d').value || istToday(), co:amt, uo:'', so:'', pm:'Cash',
+                  cat:OWNER_CAT, to, toOwner:1,
+                  ds: $('#h_ds').value.trim() || ('Closing cash to ' + to) };
+    if(amt > boxAt(rec.d) && !confirm(`₹${money(amt)} is more than the ₹${money(boxAt(rec.d))} in the box on ${dLabel(rec.d)}. Save anyway?`)) return;
+    if(e){
+      if(!askEdit('handover')) return;
+      const before = snapshot(e);
+      Object.assign(e, rec);
+      logHist('edited','Cash to owner', rec.ds, amt, changeList(before, snapshot(e)));
+    } else {
+      DB.ledger.push({id:uid(), rc:'', rm:'', up:'', ru:'', ph:'', ob:'', ...rec});
+      logHist('added','Cash to owner', rec.ds, amt,
+        [`Given to: ${to}`, `Date: ${rec.d}`, 'Out of the box — not expenditure, profit unchanged']);
+    }
+    const widened = keepVisible(rec.d);
+    queueSave(); closeSheet(); render();
+    toast(widened ? (e?'Saved':'Added') + ' for ' + dLabel(rec.d) + ' — dates widened to show it'
+                  : (e?'Saved':'₹' + money(amt) + ' handed to ' + to));
+  };
+  if(e) $('#h_del').onclick = () => del(id, 'handover');
+}
+
 function del(id, what){
   const r = DB.ledger.find(x=>x.id===id);
   if(!r) return;
@@ -1640,6 +1722,7 @@ const editLine = id => {
   const r = DB.ledger.find(x=>x.id===id);
   if(!r) return;
   if(num(r.oc) > 0){ ownerCashForm(id); return; }
+  if(r.toOwner){ handoverForm(id); return; }
   if(isExpense(r) && hasIn(r)){
     openSheet(`
       <h2>This line has both</h2>
@@ -2795,7 +2878,7 @@ function renderOneStop(){
   /* If the sum does not come out, a fresh count inside the period reset the box. */
   const moved = openAt + t.cashIn + t.oc - t.co - t.ownCo;
   $('#s_chain').innerHTML = moved === closeAt
-    ? `₹${money(openAt)} opening + ₹${money(t.cashIn)} cash in${t.oc ? ` + ₹${money(t.oc)} cash given by you` : ''} − ₹${money(t.co)} cash out${t.ownCo ? ` − ₹${money(t.ownCo)} taken by owner` : ''} = <b>₹${money(closeAt)}</b>.
+    ? `₹${money(openAt)} opening + ₹${money(t.cashIn)} cash in${t.oc ? ` + ₹${money(t.oc)} cash given by you` : ''} − ₹${money(t.co)} cash out${t.ownCo ? ` − ₹${money(t.ownCo)} handed to owner` : ''} = <b>₹${money(closeAt)}</b>.
        Both are the running balance of the food and lodge box, not what ${RANGE.from===RANGE.to?'the day':'the period'} earned.`
     : (() => { const rs = chain().filter(x => x.reset && inRange(x.r.d));
         const last = rs.length ? rs[rs.length-1] : null;
@@ -2842,14 +2925,14 @@ function renderOneStop(){
   $('#ownList').innerHTML = ow.length
     ? `<div class="callout"><div class="cr"><span class="ck">Taken in ${RANGE.from===RANGE.to?'the day':'this period'}</span>
          <span class="cv" style="color:var(--hall)">₹${money(t.own)}</span></div>
-         <small>${ow.length} bill${ow.length===1?'':'s'}${t.ownCo ? ` · ₹${money(t.ownCo)} of it came out of the box` : ''}. Not in Total spent.</small></div>`
+         <small>${ow.length} entr${ow.length===1?'y':'ies'}${t.ownCo ? ` · ₹${money(t.ownCo)} of it came out of the box` : ''}. Not in Total spent, so the profit is unchanged.</small></div>`
       + ow.map(r=>`
     <button class="row" data-id="${r.id}">
       <div class="m"><div class="t">${r.ds || r.cat}</div>
         <div class="s wrap">${dLabel(r.d)} · ${r.cat} · ${payLabel(r)}</div></div>
       <div class="a" style="color:var(--hall)">−₹${money(num(r.co)+num(r.uo)+num(r.so))}</div>
     </button>`).join('')
-    : `<div class="empty"><b>Nothing taken by owner in this period</b>Record it as “− Expense” with the category Owner drawings.</div>`;
+    : `<div class="empty"><b>Nothing handed to owner in this period</b>Use “₹ Closing cash to owner” when the manager hands the box's cash over to you.</div>`;
   document.querySelectorAll('#ownList .row').forEach(b => b.onclick = () => editLine(b.dataset.id));
 
   /* ---- cash given to the manager ---- */
@@ -3165,10 +3248,11 @@ function stripHTML(x){
   if(given)     legs.push(`<span class="leg g">Given by you — not income</span>`);
   if(given && r.cat) legs.push(`<span class="leg c">${r.cat}</span>`);
   if(upiOut)    legs.push(`<span class="leg u">Paid by UPI</span>`);
-  if(cash)      legs.push(`<span class="leg o">Paid in cash</span>`);
+  if(cash)      legs.push(r.toOwner ? `<span class="leg g">Handed to ${r.to || 'owner'} — still profit</span>`
+                                    : `<span class="leg o">Paid in cash</span>`);
   if(selfOut)   legs.push(`<span class="leg g">Self cash — box untouched</span>`);
   if(r.cat && spent) legs.push(`<span class="leg c">${r.cat}</span>`);
-  if(spent && isOwner(r)) legs.push(`<span class="leg g">Owner — not expenditure</span>`);
+  if(spent && isOwner(r) && !r.toOwner) legs.push(`<span class="leg g">Owner — not expenditure</span>`);
   if(r.hall)    legs.push(`<span class="leg g">Hall</span>`);
   if(x.reset)   legs.push(`<span class="leg g">Fresh count</span>`);
   const diff = x.diff===null ? '' :
@@ -3399,14 +3483,15 @@ function renderReport(){
       <div class="stat"><div class="k">Spent by UPI</div><div class="v out">₹${money(t.uo)}</div></div>
       ${t.so ? `<div class="stat"><div class="k">Spent from self cash</div><div class="v out">₹${money(t.so)}</div></div>` : ''}
       <div class="stat"><div class="k">Total spent</div><div class="v out">₹${money(t.spent)}</div></div>
-      ${t.own ? `<div class="stat wide"><div class="k">Taken by owner (${t.ownN} bill${t.ownN===1?'':'s'}) — not expenditure</div><div class="v" style="color:var(--hall)">₹${money(t.own)}</div></div>` : ''}
+      ${t.own ? `<div class="stat wide"><div class="k">Handed to owner (${t.ownN} time${t.ownN===1?'':'s'}) — not expenditure, still profit</div><div class="v" style="color:var(--hall)">₹${money(t.own)}</div></div>` : ''}
       ${t.oc ? `<div class="stat wide"><div class="k">Cash given to manager (${t.ocN} time${t.ocN===1?'':'s'}) — not income</div><div class="v" style="color:var(--hall)">₹${money(t.oc)}</div></div>` : ''}
       <div class="stat wide"><div class="k">Collected − spent</div>
         <div class="v ${t.net<0?'out':'in'}">${t.net<0?'−':''}₹${money(Math.abs(t.net))}</div></div>
     </div>
     <div class="formula" style="margin-top:9px">Hall money is not inside these figures. It is shown on its own below.${
       t.so ? `<br>Self cash ₹${money(t.so)} is counted as expenditure here, though it never came out of the box.` : ''}${
-      t.oc ? `<br>Cash you gave the manager went into the box to pay these costs. It is your money, not takings, so it is not in Total collected.` : ''}</div>
+      t.oc ? `<br>Cash you gave the manager went into the box to pay these costs. It is your money, not takings, so it is not in Total collected.` : ''}${
+      t.own ? `<br>Cash handed to owner ₹${money(t.own)} lowered the closing cash, but it is not taken off Collected − spent — that money is still profit.` : ''}</div>
 
     <div class="secttl">Function hall</div>
     <div class="grid">
@@ -3514,7 +3599,7 @@ Cash paid out: ₹${money(co)}
 UPI paid out: ₹${money(uo)}${so ? `\nSelf cash paid out: ₹${money(so)}` : ''}
 Total spent: ₹${money(co+uo+so)}
 ${outs ? '\nPayments:\n'+outs+'\n' : ''}${
-ownAmt ? `\nTaken by owner (not expenditure): ₹${money(ownAmt)}\n${list(ownF)}\n` : ''}${
+ownAmt ? `\nHanded to owner (not expenditure, still profit): ₹${money(ownAmt)}\n${list(ownF)}\n` : ''}${
 hIn || hOut ? `\nFUNCTION HALL\nReceived: ₹${money(hIn)}\nExpense: ₹${money(hOut)}${
   list(h) ? '\n'+list(h) : ''}\n` : ''}
 Closing cash (food and lodge): ₹${money(c.length ? c[c.length-1].close : closingAsAt(d))}${
@@ -3602,6 +3687,7 @@ document.querySelectorAll('.stat.tap').forEach(el => {
 $('#btnExp').onclick = () => expenseForm();
 $('#btnCol').onclick = () => collectionForm();
 $('#btnOC').onclick = () => ownerCashForm();
+$('#btnHO').onclick = () => handoverForm();
 $('#btnDayCopy').onclick = dayReport;
 $('#btnDayBook').onclick = () => {
   DAYBOOK = !DAYBOOK;
