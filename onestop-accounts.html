@@ -302,7 +302,7 @@ body{overscroll-behavior-y:contain}
 
 <header>
   <div class="syncrow">
-    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v4dec-a</span></div>
+    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v4dec-b</span></div>
   </div>
   <div class="brandrow">
     <div class="brandbox">
@@ -446,11 +446,14 @@ body{overscroll-behavior-y:contain}
         <div class="stat"><div class="k">Cash received</div><div class="v in" id="hc_in">0</div></div>
         <div class="stat"><div class="k">Cash paid out</div><div class="v out" id="hc_out">0</div></div>
         <div class="stat"><div class="k">Closing cash</div><div class="v" id="hc_close">0</div></div>
+        <div class="stat wide" id="hc_ownBox" style="display:none"><div class="k">Handed to owner — not expenditure, still profit</div><div class="v" id="hc_own" style="color:var(--hall)">0</div></div>
         <div class="formula wide" id="hc_chain" style="margin:0"></div>
       </div>
       <div class="btnrow"><button class="btn gold" id="btnHallCount">Enter counted cash</button></div>
+      <div class="btnrow"><button class="btn" id="btnHallHO" style="background:var(--hall)">₹ Closing cash to owner</button></div>
     </div>
     <div id="hallCountList"></div>
+    <div id="hallOwnList"></div>
     <div class="sub" style="margin:9px 4px 8px">Opening and closing cash for every day in the period, one line each. The closing figure on one day is the opening figure on the next.</div>
     <div class="btnrow" style="margin-top:0"><button class="btn ghost" id="btnHallDayBook">Show opening &amp; closing by day</button></div>
     <div id="hallDayBook"></div>
@@ -533,11 +536,14 @@ body{overscroll-behavior-y:contain}
         <div class="stat"><div class="k">Cash received</div><div class="v in" id="bc_in">0</div></div>
         <div class="stat"><div class="k">Cash paid out</div><div class="v out" id="bc_out">0</div></div>
         <div class="stat"><div class="k">Closing cash</div><div class="v" id="bc_close">0</div></div>
+        <div class="stat wide" id="bc_ownBox" style="display:none"><div class="k">Handed to owner — not expenditure, still profit</div><div class="v" id="bc_own" style="color:var(--hall)">0</div></div>
         <div class="formula wide" id="bc_chain" style="margin:0"></div>
       </div>
       <div class="btnrow"><button class="btn gold" id="btnBfCount">Enter counted cash</button></div>
+      <div class="btnrow"><button class="btn" id="btnBfHO" style="background:var(--hall)">₹ Closing cash to owner</button></div>
     </div>
     <div id="bfCountList"></div>
+    <div id="bfOwnList"></div>
     <div class="sub" style="margin:9px 4px 8px">Opening and closing cash for every day in the period, one line each. The closing figure on one day is the opening figure on the next.</div>
     <div class="btnrow" style="margin-top:0"><button class="btn ghost" id="btnBfDayBook">Show opening &amp; closing by day</button></div>
     <div id="bfDayBook"></div>
@@ -880,7 +886,8 @@ function totals(){
              hallExpCash:0,hallExpUpi:0,hallExpBank:0,
              hallIncCash:0,hallIncUpi:0,hallIncBank:0,hallEv:0,hallExpSelf:0,
              assetExp:0,assetOff:0,assetN:0,assetOnTape:0,
-             bfInc:0,bfExp:0,bfExpN:0,bfExpSelf:0,bfIncCash:0,bfIncUpi:0,bfIncBank:0,bfExpCash:0};
+             bfInc:0,bfExp:0,bfExpN:0,bfExpSelf:0,bfIncCash:0,bfIncUpi:0,bfIncBank:0,bfExpCash:0,
+             hallOwn:0,hallOwnN:0,bfOwn:0,bfOwnN:0};     // handed to owner — out of the box, not expenditure
   (DB.assets||[]).forEach(r => { if(inRange(r.d)){
     t.assetExp += num(r.amt); t.assetN++;
     if(!r.link) t.assetOff += num(r.amt); else t.assetOnTape += num(r.amt); }});
@@ -901,6 +908,7 @@ function totals(){
     t.co+=num(r.co); t.uo+=num(r.uo); t.so+=num(r.so); t.fxN++; });
   DB.hall.forEach(r => { if(!inRange(r.d)) return;
     if(r.type==='count') return;                 // a counted figure is not income or spending
+    if(isHandover(r)){ t.hallOwn += num(r.amt); t.hallOwnN++; return; }   // not spending
     const a = num(r.amt), m = r.mode;
     if(r.type==='in'){ t.hallInc += a; if(r.cat===EV_CAT) t.hallEv += a;
       if(!r.link) t.hallIncOff += a;
@@ -909,6 +917,7 @@ function totals(){
       if(m==='UPI') t.hallExpUpi += a; else if(m==='Bank') t.hallExpBank += a;
       else if(m==='Self') t.hallExpSelf += a; else t.hallExpCash += a; } });
   (DB.bfast||[]).forEach(r => { if(!inRange(r.d) || r.type==='count') return;
+    if(isHandover(r)){ t.bfOwn += num(r.amt); t.bfOwnN++; return; }       // not spending
     const a = num(r.amt), m = r.mode || 'Cash';
     if(r.type==='in'){ t.bfInc += a;
       if(m==='UPI') t.bfIncUpi += a; else if(m==='Bank') t.bfIncBank += a; else t.bfIncCash += a; }
@@ -945,6 +954,11 @@ function totals(){
    income and expense total, but they never come out of the tin, so they leave the
    closing figure exactly where it was. */
 const isCount = r => r && r.type === 'count';
+/* Closing cash handed to the owner from the hall or breakfast box. Stored as
+   type 'owner', mode 'Cash': cashRun() and boxDayMove() treat it as cash out, so
+   the box comes down — but totals() skips it, so it is never expenditure and the
+   net (profit) for the period is untouched. */
+const isHandover = r => r && r.type === 'owner';
 function cashRun(list){
   /* Same three rules as the food and lodge chain: calendar order first, a fresh
      count first inside its own day, then the order things were entered. */
@@ -1015,7 +1029,9 @@ function boxDayBook(run, boxId, btnId, on, name){
     const cin   = items.reduce((s,x) => s + x.cin, 0);
     const cout  = items.reduce((s,x) => s + x.cout, 0);
     const count = items.find(x => isCount(x.r));
-    const bits  = [`Opening ₹${money(open)}`, `cash in ₹${money(cin)}`, `cash out ₹${money(cout)}`];
+    const ho    = items.reduce((s,x) => s + (isHandover(x.r) ? num(x.r.amt) : 0), 0);
+    const bits  = [`Opening ₹${money(open)}`, `cash in ₹${money(cin)}`, `cash out ₹${money(cout - ho)}`];
+    if(ho) bits.push(`handed to owner ₹${money(ho)} (still profit)`);
     if(count) bits.push(`counted cash set the opening to ₹${money(num(count.r.ob))}`);
     const aside = [];
     const upi = off(items,'UPI'), bank = off(items,'Bank'), self = off(items,'Self');
@@ -1095,7 +1111,7 @@ function catBills(key, cat){
     amt = amtFL; open = editLine;
     sub = r => `${dLabel(r.d)} · ${payLabel(r)}`;
   } else if(key === 'hall'){
-    rows = DB.hall.filter(r => inRange(r.d) && r.type !== 'in' && !isCount(r) && (r.cat || 'Other') === cat);
+    rows = DB.hall.filter(r => inRange(r.d) && r.type !== 'in' && !isCount(r) && !isHandover(r) && (r.cat || 'Other') === cat);
     amt = r => num(r.amt); open = hallForm;
     sub = r => `${dLabel(r.d)} · ${r.mode || 'Cash'}${r.ev ? ' · ' + r.ev : ''}`;
   } else if(key === 'bf'){
@@ -2204,6 +2220,97 @@ function countForm(which, id){
     else DB.bfast = DB.bfast.filter(x=>x.id!==id);
     queueSave(); closeSheet(); render(); toast('Deleted — kept in History');
   };
+}
+
+/* ---- closing cash handed to the owner, hall or breakfast box ----
+   Same idea as the food and lodge handover: the tin comes down, the profit does not. */
+function boxHandoverForm(which, id){
+  const bag  = () => which==='hall' ? DB.hall : (DB.bfast = DB.bfast || []);
+  const list = () => which==='hall' ? hallList() : (DB.bfast||[]);
+  const name = which==='hall' ? 'hall' : 'breakfast';
+  const Name = which==='hall' ? 'Hall' : 'Breakfast';
+  const e = id ? bag().find(x=>x.id===id) : null;
+  const to0 = e ? (e.to || 'Owner') : 'Owner';
+  /* the box at the end of a day, leaving out the handover being edited */
+  const boxAt = d => runCloseAt(cashRun(list().filter(r => r.id !== id)), d);
+  openSheet(`
+    <h2>${e?'Edit cash handed to owner':'Closing cash to owner'}</h2>
+    <p class="note">Cash taken out of the ${name} box and given to you. The ${name} closing cash comes down by this much, but it is <b>not an expense</b> — the ${name} net (profit) stays the same.</p>
+    <div class="callout" id="bhBox">
+      <div class="cr"><span class="ck" id="bhK">Closing cash</span><span class="cv" id="bhV">₹0</span></div>
+      <small id="bhNote"></small></div>
+    <div class="f"><label for="bh_d">Date</label><input type="date" id="bh_d" value="${e?(e.d||istToday()):istToday()}">
+      <div class="chips" style="margin-top:7px">
+        <button type="button" data-bhq="0">Today</button>
+        <button type="button" data-bhq="1">Yesterday</button>
+        <button type="button" data-bhq="2">2 days ago</button>
+      </div></div>
+    <div class="f2">
+      <div class="f"><label for="bh_amt">Amount handed over</label><input type="number" inputmode="numeric" id="bh_amt" value="${e?num(e.amt):''}" placeholder="0"></div>
+      <div class="f"><label for="bh_to">Given to</label><input type="text" id="bh_to" value="${String(to0).replace(/"/g,'&quot;')}"></div>
+    </div>
+    <button class="btn ghost" type="button" id="bh_all" style="height:40px;margin:-2px 0 11px">Hand over all the closing cash</button>
+    <div class="f"><label for="bh_ds">Note</label><input type="text" id="bh_ds" value="${e?((e.ds||'')+'').replace(/"/g,'&quot;'):''}" placeholder="optional"></div>
+    <div class="formula" style="margin:-4px 0 10px">${Name} closing cash goes down · ${Name} expense does not change · ${Name} net (profit) does not change.</div>
+    <button class="btn" id="bh_save" style="background:var(--hall)">${e?'Save changes':'Record handover'}</button>
+    ${e?'<div class="btnrow"><button class="btn danger" id="bh_del">Delete this handover</button></div>':''}
+  `);
+  const sync = () => {
+    const d = $('#bh_d').value || istToday(), box = boxAt(d), a = num($('#bh_amt').value);
+    $('#bhK').textContent = Name + ' closing on ' + dLabel(d);
+    $('#bhV').textContent = '₹' + money(box);
+    $('#bhNote').textContent = !a ? 'Everything in the ' + name + ' box at the end of this day, before the handover.'
+      : a > box ? 'That is more than the box holds on this day — check the amount.'
+      : 'Leaves ₹' + money(box - a) + ' in the ' + name + ' box. Profit is unchanged.';
+    $('#bhBox').style.borderLeftColor = a > box ? 'var(--out)' : 'var(--gold)';
+    document.querySelectorAll('[data-bhq]').forEach(b =>
+      b.classList.toggle('on', $('#bh_d').value === daysAgo(+b.dataset.bhq)));
+  };
+  document.querySelectorAll('[data-bhq]').forEach(b =>
+    b.onclick = () => { $('#bh_d').value = daysAgo(+b.dataset.bhq); sync(); });
+  ['#bh_d','#bh_amt'].forEach(s => { $(s).oninput = sync; $(s).onchange = sync; });
+  $('#bh_all').onclick = () => { $('#bh_amt').value = Math.max(0, boxAt($('#bh_d').value || istToday())) || ''; sync(); };
+  sync();
+  $('#bh_save').onclick = () => {
+    const amt = num($('#bh_amt').value);
+    if(!amt){ toast('Enter an amount'); return; }
+    const to = $('#bh_to').value.trim() || 'Owner';
+    const rec = { d:$('#bh_d').value || istToday(), type:'owner', mode:'Cash', amt, to,
+                  cat:'Handed to owner', ds:$('#bh_ds').value.trim() || ('Closing cash to ' + to) };
+    if(amt > boxAt(rec.d) && !confirm(`₹${money(amt)} is more than the ₹${money(boxAt(rec.d))} in the ${name} box on ${dLabel(rec.d)}. Save anyway?`)) return;
+    if(e){
+      if(!askEdit('handover')) return;
+      const before = snapshot(e);
+      Object.assign(e, rec);
+      logHist('edited', Name + ' cash to owner', rec.ds, amt, changeList(before, snapshot(e)));
+    } else {
+      bag().push({id:uid(), ...rec});
+      logHist('added', Name + ' cash to owner', rec.ds, amt,
+        [`Given to: ${to}`, `Date: ${rec.d}`, `Out of the ${name} box — not expenditure, profit unchanged`]);
+    }
+    keepVisible(rec.d);
+    queueSave(); closeSheet(); render();
+    toast(e ? 'Saved' : '₹' + money(amt) + ' handed to ' + to);
+  };
+  if(e) $('#bh_del').onclick = () => {
+    if(!askDelete('handover', 'The ' + name + ' closing cash goes back up by this amount.')) return;
+    logHist('deleted', Name + ' cash to owner', e.ds || 'Handover', num(e.amt), changeList(snapshot(e), {}));
+    if(which==='hall') DB.hall = DB.hall.filter(x=>x.id!==id);
+    else DB.bfast = DB.bfast.filter(x=>x.id!==id);
+    queueSave(); closeSheet(); render(); toast('Deleted — kept in History');
+  };
+}
+/* The list of handovers under each box card. */
+function boxOwnList(which, boxId){
+  const src = which==='hall' ? DB.hall : (DB.bfast||[]);
+  const rows = src.filter(r => isHandover(r) && inRange(r.d)).sort((a,b)=>(b.d||'').localeCompare(a.d||''));
+  $('#'+boxId).innerHTML = rows.map(r=>`
+    <button class="row" data-hoid="${r.id}">
+      <div class="m"><div class="t">${r.ds || 'Closing cash to owner'}</div>
+        <div class="s wrap">${dLabel(r.d)} · handed to ${r.to || 'owner'} · not expenditure, still profit</div></div>
+      <div class="a" style="color:var(--hall)">−₹${money(r.amt)}</div>
+    </button>`).join('');
+  document.querySelectorAll('#'+boxId+' .row').forEach(b => b.onclick = () => boxHandoverForm(which, b.dataset.hoid));
 }
 
 /* ---- asset entry ---- */
@@ -3333,9 +3440,12 @@ function renderHall(){
   $('#hc_in').textContent    = '₹'+money(per.cin);
   $('#hc_out').textContent   = '₹'+money(per.cout);
   $('#hc_close').textContent = '₹'+money(close);
+  $('#hc_own').textContent   = '₹'+money(t.hallOwn);
+  $('#hc_ownBox').style.display = t.hallOwn ? '' : 'none';
+  boxOwnList('hall', 'hallOwnList');
   const counts = (DB.hall||[]).filter(isCount).sort((a,b)=>(b.d||'').localeCompare(a.d||''));
   $('#hc_chain').innerHTML = run.length
-    ? `Opening ${money(open)} + cash in ${money(per.cin)} − cash paid ${money(per.cout)} = closing <b>₹${money(close)}</b> on ${dLabel(RANGE.to)}.<br>`
+    ? `Opening ${money(open)} + cash in ${money(per.cin)} − cash paid ${money(per.cout - t.hallOwn)}${t.hallOwn ? ` − handed to owner ${money(t.hallOwn)}` : ''} = closing <b>₹${money(close)}</b> on ${dLabel(RANGE.to)}.<br>`
       + `The box holds <b>₹${money(runNow(run))}</b> as things stand. Only cash moves it — UPI and bank entries are counted above but never come out of the tin.`
     : 'Nothing recorded yet. Count the box, tap “Enter counted cash”, and every hall entry after it moves this figure on its own.';
   $('#hallCountList').innerHTML = counts.length ? counts.map(c=>`
@@ -3358,11 +3468,11 @@ function renderHall(){
   $('#hx_tot').textContent  = '₹'+money(t.hallExp);
 
   const cats = {};
-  DB.hall.filter(r=>inRange(r.d) && r.type!=='in')
+  DB.hall.filter(r=>inRange(r.d) && r.type!=='in' && !isCount(r) && !isHandover(r))
          .forEach(r => cats[r.cat||'Other'] = (cats[r.cat||'Other']||0) + num(r.amt));
   $('#h_cats').innerHTML = barSplit(cats, 'var(--hall)', 'Add a hall expense and the split appears here.', 'hall');
 
-  const rows = DB.hall.filter(r=>inRange(r.d) && !isCount(r)).sort((a,b)=>(b.d||'').localeCompare(a.d||''));
+  const rows = DB.hall.filter(r=>inRange(r.d) && !isCount(r) && !isHandover(r)).sort((a,b)=>(b.d||'').localeCompare(a.d||''));
   const line = r => `
     <button class="row" data-id="${r.id}">
       <div class="m"><div class="t">${r.ds || r.cat}</div>
@@ -3405,8 +3515,11 @@ function renderBfast(){
   $('#bc_in').textContent    = '₹'+money(per.cin);
   $('#bc_out').textContent   = '₹'+money(per.cout);
   $('#bc_close').textContent = '₹'+money(close);
+  $('#bc_own').textContent   = '₹'+money(t.bfOwn);
+  $('#bc_ownBox').style.display = t.bfOwn ? '' : 'none';
+  boxOwnList('bf', 'bfOwnList');
   $('#bc_chain').innerHTML = run.length
-    ? `Opening ${money(open)} + cash in ${money(per.cin)} − cash paid ${money(per.cout)} = closing <b>₹${money(close)}</b> on ${dLabel(RANGE.to)}.<br>The box holds <b>₹${money(runNow(run))}</b> as things stand.`
+    ? `Opening ${money(open)} + cash in ${money(per.cin)} − cash paid ${money(per.cout - t.bfOwn)}${t.bfOwn ? ` − handed to owner ${money(t.bfOwn)}` : ''} = closing <b>₹${money(close)}</b> on ${dLabel(RANGE.to)}.<br>The box holds <b>₹${money(runNow(run))}</b> as things stand.`
     : 'Nothing recorded yet. Count the box, tap “Enter counted cash”, and every breakfast entry after it moves this figure on its own.';
   const counts = (DB.bfast||[]).filter(isCount).sort((a,b)=>(b.d||'').localeCompare(a.d||''));
   $('#bfCountList').innerHTML = counts.length ? counts.map(c=>`
@@ -3424,7 +3537,7 @@ function renderBfast(){
     .forEach(r => cats[r.cat||'Other'] = (cats[r.cat||'Other']||0) + num(r.amt));
   $('#bf_cats').innerHTML = barSplit(cats, 'var(--out)', 'Add a breakfast expense and the split appears here.', 'bf');
 
-  const rows = (DB.bfast||[]).filter(r=>inRange(r.d) && !isCount(r))
+  const rows = (DB.bfast||[]).filter(r=>inRange(r.d) && !isCount(r) && !isHandover(r))
     .sort((a,b)=>(b.d||'').localeCompare(a.d||''));
   const line = r => `
     <button class="row" data-id="${r.id}">
@@ -3501,6 +3614,7 @@ function renderReport(){
       <div class="stat"><div class="k">Expense in cash</div><div class="v out">₹${money(t.hallExpCash)}</div></div>
       <div class="stat"><div class="k">Expense by UPI</div><div class="v out">₹${money(t.hallExpUpi)}</div></div>
       <div class="stat"><div class="k">Hall cash box</div><div class="v">₹${money(runCloseAt(hRun, RANGE.to))}</div></div>
+      ${t.hallOwn ? `<div class="stat wide"><div class="k">Hall cash handed to owner (${t.hallOwnN} time${t.hallOwnN===1?'':'s'}) — not expenditure, still profit</div><div class="v" style="color:var(--hall)">₹${money(t.hallOwn)}</div></div>` : ''}
       <div class="stat wide"><div class="k">Hall net for the period</div>
         <div class="v ${t.hallNet<0?'out':'in'}">${t.hallNet<0?'−':''}₹${money(Math.abs(t.hallNet))}</div></div>
     </div>
@@ -3516,6 +3630,7 @@ function renderReport(){
       <div class="stat"><div class="k">Received</div><div class="v in">₹${money(t.bfInc)}</div></div>
       <div class="stat"><div class="k">Expense</div><div class="v out">₹${money(t.bfExp)}</div></div>
       <div class="stat"><div class="k">Breakfast cash box</div><div class="v">₹${money(runCloseAt(bRun, RANGE.to))}</div></div>
+      ${t.bfOwn ? `<div class="stat wide"><div class="k">Breakfast cash handed to owner (${t.bfOwnN} time${t.bfOwnN===1?'':'s'}) — not expenditure, still profit</div><div class="v" style="color:var(--hall)">₹${money(t.bfOwn)}</div></div>` : ''}
       <div class="stat wide"><div class="k">Breakfast net for the period</div>
         <div class="v ${t.bfNet<0?'out':'in'}">${t.bfNet<0?'−':''}₹${money(Math.abs(t.bfNet))}</div></div>
     </div>
@@ -3604,7 +3719,11 @@ hIn || hOut ? `\nFUNCTION HALL\nReceived: ₹${money(hIn)}\nExpense: ₹${money(
   list(h) ? '\n'+list(h) : ''}\n` : ''}
 Closing cash (food and lodge): ₹${money(c.length ? c[c.length-1].close : closingAsAt(d))}${
   hallList().length ? `\nHall cash box: ₹${money(runCloseAt(hallRun(), d))}` : ''}${
-  (DB.bfast||[]).length ? `\nBreakfast cash box: ₹${money(runCloseAt(bfRun(), d))}` : ''}`;
+  (DB.bfast||[]).length ? `\nBreakfast cash box: ₹${money(runCloseAt(bfRun(), d))}` : ''}${
+  (() => { const hh = DB.hall.filter(r => isHandover(r) && r.d === d).reduce((s,r)=>s+num(r.amt),0);
+           const bh = (DB.bfast||[]).filter(r => isHandover(r) && r.d === d).reduce((s,r)=>s+num(r.amt),0);
+           return (hh ? `\nHall cash handed to owner (still profit): ₹${money(hh)}` : '')
+                + (bh ? `\nBreakfast cash handed to owner (still profit): ₹${money(bh)}` : ''); })()}`;
   if(navigator.clipboard){ navigator.clipboard.writeText(txt).then(()=>toast('Day report copied')); }
   else { prompt('Copy this', txt); }
 }
@@ -3623,7 +3742,7 @@ $('#btnCsvLed').onclick = () => csv(
 $('#btnCsvHall').onclick = () => csv(
   [['Date','Type','Category','Details','Event','Amount','Paid by','Counted opening']]
    .concat(DB.hall.map(r=>[r.d,
-     r.type==='count' ? 'Counted cash' : (r.type==='in'?'Received':'Expense'),
+     r.type==='count' ? 'Counted cash' : isHandover(r) ? 'Handed to owner' : (r.type==='in'?'Received':'Expense'),
      r.cat||'', r.ds||'', r.ev||'', r.type==='count'?'':num(r.amt), r.mode||'',
      r.type==='count'?num(r.ob):''])),
   'function-hall.csv');
@@ -3649,7 +3768,7 @@ $('#btnBfInc').onclick = () => bfForm(null, 'in');
 $('#btnCsvBf').onclick = () => csv(
   [['Date','Type','Category','Details','Amount','Paid by','Counted opening']]
    .concat([...(DB.bfast||[])].sort((a,b)=>(a.d||'').localeCompare(b.d||''))
-     .map(r=>[r.d, r.type==='count'?'Counted cash':(r.type==='in'?'Received':'Expense'),
+     .map(r=>[r.d, r.type==='count'?'Counted cash':isHandover(r)?'Handed to owner':(r.type==='in'?'Received':'Expense'),
               r.cat||'', r.ds||'', r.type==='count'?'':num(r.amt), r.mode||'',
               r.type==='count'?num(r.ob):''])),
   'breakfast.csv');
@@ -3673,7 +3792,7 @@ $('#btnCsvFx').onclick = () => csv(
   'food-and-lodge-expenses.csv');
 $('#btnCsvHallExp').onclick = () => csv(
   [['Date','Category','Details','Event','Amount','Paid by','On tape']]
-   .concat(DB.hall.filter(r=>r.type!=='in' && r.type!=='count').sort((a,b)=>(a.d||'').localeCompare(b.d||''))
+   .concat(DB.hall.filter(r=>r.type!=='in' && r.type!=='count' && !isHandover(r)).sort((a,b)=>(a.d||'').localeCompare(b.d||''))
      .map(r=>[r.d, r.cat||'', r.ds||'', r.ev||'', num(r.amt), r.mode||'', r.link?'Yes':'No'])),
   'hall-expenses.csv');
 $('#btnWbBackup').onclick = () => wbBackup();
@@ -3688,6 +3807,8 @@ $('#btnExp').onclick = () => expenseForm();
 $('#btnCol').onclick = () => collectionForm();
 $('#btnOC').onclick = () => ownerCashForm();
 $('#btnHO').onclick = () => handoverForm();
+$('#btnHallHO').onclick = () => boxHandoverForm('hall');
+$('#btnBfHO').onclick = () => boxHandoverForm('bf');
 $('#btnDayCopy').onclick = dayReport;
 $('#btnDayBook').onclick = () => {
   DAYBOOK = !DAYBOOK;
