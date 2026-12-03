@@ -543,7 +543,7 @@ const toArr = v => !v ? [] : (Array.isArray(v) ? v.filter(Boolean) : Object.valu
    and the markup now supplies that sign, so a stale entry would read ₹₹.
    Bumped again when the tile stopped counting hall and asset money, so the old
    whole-box figure is never painted on top of the food and lodge one. */
-const CACHE_KEY = 'onestop-home-tiles-v3';
+const CACHE_KEY = 'onestop-home-tiles-v4';   // v4: cash given by owner now counted
 const TILE_IDS = ['t_cash','t_cash_n','t_in','t_in_n','t_out','t_out_n',
                   't_att','t_att_n','t_duty','t_duty_n','t_stock','t_stock_n'];
 function paintCached(){
@@ -612,7 +612,9 @@ async function accountsTile(today){
       let bal = 0;
       inDayOrder(rows).forEach(r => {
         if(isReset(r)) bal = num(r.ob);
-        bal += num(r.rc) + num(r.rm) - num(r.co);   // only cash out moves the box
+        /* oc = cash the owner hands the manager. It goes INTO the box, so it
+           raises closing cash (not income). Same as walkRun() in the accounts app. */
+        bal += num(r.rc) + num(r.rm) + num(r.oc) - num(r.co);
       });
       return bal;
     };
@@ -620,18 +622,24 @@ async function accountsTile(today){
        app and are never added in here. This tile is the restaurant and lodge
        closing figure and nothing else. */
     const isFL = r => !r.hall && !r.asset;
-    const carry = walk(led.filter(isFL));
-    const mine = led.filter(r => r.d === today && isFL(r));
-    const inn  = mine.reduce((s,r)=>s+num(r.rc)+num(r.rm)+num(r.up),0);
-    const out  = mine.reduce((s,r)=>s+num(r.co)+num(r.uo)+num(r.so),0);
-    const last = led.map(r=>r.d||'').sort().slice(-1)[0];
+    /* Closing AS AT TODAY — a line dated in the future must not move it, exactly
+       like closingAsAt(istToday()) in the accounts app. */
+    const fl = led.filter(isFL);
+    const carry = walk(fl.filter(r => (r.d||'') <= today));
+    const mine = fl.filter(r => r.d === today);
+    /* Owner-category lines are cash taken by the owner, not spending. */
+    const isOwnerLine = r => /owner/i.test(r.cat || '')   // same test as the accounts app;
+    const inn  = mine.reduce((s,r)=>s+num(r.rc)+num(r.rm)+num(r.up)+num(r.ru),0);
+    const spentRows = mine.filter(r => !isOwnerLine(r));
+    const out  = spentRows.reduce((s,r)=>s+num(r.co)+num(r.uo)+num(r.so),0);
+    const last = fl.map(r=>r.d||'').filter(d => d <= today).sort().slice(-1)[0];
     $('#t_cash').textContent   = money(carry);   // the ₹ is set in the markup
     $('#t_cash_n').textContent = 'Restaurant and lodge only · '
                                + (last === today ? 'counted up to today'
                                : last ? 'last entry '+niceDate(last) : 'nothing recorded yet');
     $('#t_in').textContent     = '₹'+money(inn);
     $('#t_out').textContent    = '₹'+money(out);
-    const n = mine.filter(r=>num(r.co)>0||num(r.uo)>0).length;
+    const n = spentRows.filter(r=>num(r.co)>0||num(r.uo)>0||num(r.so)>0).length;
     $('#t_in_n').textContent   = mine.length ? 'Cash and UPI' : 'Nothing yet today';
     $('#t_out_n').textContent  = n ? n+' payment'+(n>1?'s':'') : 'Nothing yet today';
   }catch(e){
