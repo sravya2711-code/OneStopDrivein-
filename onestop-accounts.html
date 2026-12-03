@@ -302,7 +302,7 @@ body{overscroll-behavior-y:contain}
 
 <header>
   <div class="syncrow">
-    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v4dec-b</span></div>
+    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v4dec-c</span></div>
   </div>
   <div class="brandrow">
     <div class="brandbox">
@@ -989,7 +989,14 @@ const hallRun = () => cashRun(hallList());
 const bfRun   = () => cashRun(DB.bfast||[]);
 const runNow     = run => run.length ? run[run.length-1].close : 0;
 const runCloseAt = (run, d) => { let v = 0; run.forEach(x => { if((x.r.d||'') <= d) v = x.close; }); return v; };
-const runOpenAt  = (run, d) => runCloseAt(run, shiftDay(d, -1));
+/* FIX: the opening on a day is what the box STARTED that day with. When the
+   cash was counted that day, that is the counted figure — not the previous
+   day's closing, which the old line returned. A count is always first in its
+   day in the run, so the day's first item carries the right opening either way. */
+const runOpenAt  = (run, d) => {
+  const first = run.find(x => (x.r.d||'') >= d);
+  return first && first.r.d === d ? first.open : runCloseAt(run, shiftDay(d, -1));
+};
 /* What everything else dated d does to the box — used to turn a counted CLOSING
    figure into the opening it implies, exactly like the food and lodge form. */
 function boxDayMove(list, d, skipId){
@@ -1053,6 +1060,22 @@ function boxPeriod(run){
   let cin = 0, cout = 0;
   run.forEach(x => { if(inRange(x.r.d)){ cin += x.cin; cout += x.cout; } });
   return {cin, cout};
+}
+/* The sum under a box card, written so it always adds up. A count partway
+   through the period resets the box to what was really in it, and the gap
+   between the book figure and the count is shown as its own line — that gap
+   is cash that was short (or over), not an error in the arithmetic. */
+function boxChainText(run, own, name){
+  const open = runOpenAt(run, RANGE.from), close = runCloseAt(run, RANGE.to);
+  const per = boxPeriod(run);
+  const adj = close - (open + per.cin - per.cout);
+  const mid = run.filter(x => isCount(x.r) && inRange(x.r.d) && x.r.d !== RANGE.from);
+  let s = `Opening ${money(open)} + cash in ${money(per.cin)} − cash paid ${money(per.cout - own)}`
+        + (own ? ` − handed to owner ${money(own)}` : '')
+        + (adj ? ` ${adj < 0 ? '−' : '+'} counted-cash correction ${money(Math.abs(adj))}` : '')
+        + ` = closing <b>₹${money(close)}</b> on ${dLabel(RANGE.to)}.`;
+  if(adj) s += `<br>The ${name} box was counted on ${mid.map(x => dLabel(x.r.d)).join(', ') || 'a day in this period'}, and the count was ₹${money(Math.abs(adj))} ${adj < 0 ? 'less' : 'more'} than the book figure — so the box was reset to the counted cash.`;
+  return s;
 }
 
 /* One rule, used everywhere: a tape line is food and lodge money only when it does
@@ -3445,7 +3468,7 @@ function renderHall(){
   boxOwnList('hall', 'hallOwnList');
   const counts = (DB.hall||[]).filter(isCount).sort((a,b)=>(b.d||'').localeCompare(a.d||''));
   $('#hc_chain').innerHTML = run.length
-    ? `Opening ${money(open)} + cash in ${money(per.cin)} − cash paid ${money(per.cout - t.hallOwn)}${t.hallOwn ? ` − handed to owner ${money(t.hallOwn)}` : ''} = closing <b>₹${money(close)}</b> on ${dLabel(RANGE.to)}.<br>`
+    ? boxChainText(run, t.hallOwn, 'hall') + `<br>`
       + `The box holds <b>₹${money(runNow(run))}</b> as things stand. Only cash moves it — UPI and bank entries are counted above but never come out of the tin.`
     : 'Nothing recorded yet. Count the box, tap “Enter counted cash”, and every hall entry after it moves this figure on its own.';
   $('#hallCountList').innerHTML = counts.length ? counts.map(c=>`
@@ -3519,7 +3542,7 @@ function renderBfast(){
   $('#bc_ownBox').style.display = t.bfOwn ? '' : 'none';
   boxOwnList('bf', 'bfOwnList');
   $('#bc_chain').innerHTML = run.length
-    ? `Opening ${money(open)} + cash in ${money(per.cin)} − cash paid ${money(per.cout - t.bfOwn)}${t.bfOwn ? ` − handed to owner ${money(t.bfOwn)}` : ''} = closing <b>₹${money(close)}</b> on ${dLabel(RANGE.to)}.<br>The box holds <b>₹${money(runNow(run))}</b> as things stand.`
+    ? boxChainText(run, t.bfOwn, 'breakfast') + `<br>The box holds <b>₹${money(runNow(run))}</b> as things stand.`
     : 'Nothing recorded yet. Count the box, tap “Enter counted cash”, and every breakfast entry after it moves this figure on its own.';
   const counts = (DB.bfast||[]).filter(isCount).sort((a,b)=>(b.d||'').localeCompare(a.d||''));
   $('#bfCountList').innerHTML = counts.length ? counts.map(c=>`
