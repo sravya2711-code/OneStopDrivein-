@@ -2334,6 +2334,9 @@ function ownerHome(){
   const listNames = rs => rs.slice(0, 4).map(nm).join(' · ') + (rs.length > 4 ? ` +${rs.length - 4} more` : '');
   if (outRows.length) alerts.push(attnRow('red', `${outRows.length} item${outRows.length > 1 ? 's' : ''} out of stock`, listNames(outRows), 'data-act="tab" data-tab="orders"'));
   if (soon.length) alerts.push(attnRow('amber', `${soon.length} item${soon.length > 1 ? 's' : ''} due soon`, listNames(soon), 'data-act="tab" data-tab="orders"'));
+  const nmList = nmOn() ? nmLive() : [];
+  if (nmList.length && state.notMoving && localStorage.getItem(LS_NM_SEEN) !== state.notMoving.weekOf)
+    alerts.push(attnRow('amber', `🐢 ${nmList.length} item${nmList.length > 1 ? 's' : ''} not moving`, `Friday check, ${esc(shortDay(state.notMoving.weekOf))}: ` + listNames(nmList), 'data-act="nmOpen"'));
   const overShow = over.slice(0, 3);
   for (const a of overShow) alerts.push(attnRow(a.b.status === 'over' ? 'red' : 'amber', `${esc(stripEmoji(a.it.name) || a.it.name)} — ${a.b.status === 'over' ? 'over-used' : 'running fast'}`, esc(a.b.flags[0] || ''), `data-act="item" data-id="${a.id}"`));
   if (over.length > overShow.length) alerts.push(`<button class="li" data-act="go" data-page="rep" data-id="overuse"><span class="dotc" style="background:none"></span><div class="mid"><div class="t" style="color:var(--brand)">See all ${over.length} over-use flags</div></div>${ICON.chev}</button>`);
@@ -2358,6 +2361,7 @@ function ownerHome(){
     <div class="ov-grid">
       <div>
         ${alerts.length ? `<div class="sec">Needs attention <span class="muted">${alerts.length}</span></div><div class="list">${alerts.join('')}</div>` : `<div class="sec">Needs attention</div><div class="okline">✓ Nothing needs attention right now</div>`}
+        ${ovDayHTML()}
         ${tasks.length ? `<div class="sec">Today's routine <span class="muted">${left ? left + ' left' : 'all done'}</span></div><div class="list">${taskRows(tasks)}</div>` : ''}
         <div class="sec">Latest entries <button class="link" data-act="activity">See all</button></div>
         <div class="card">${recent.length ? recent.map(([id, e]) => logLineHTML(id, e)).join('') : '<div class="muted">No activity yet.</div>'}</div>
@@ -2366,7 +2370,7 @@ function ownerHome(){
         <div class="sec">Desk</div>
         <div class="desks">
           ${okCard('Ordering', crit.length ? crit.length + ' to order' : 'View', 'data-act="tab" data-tab="orders"', [
-            ['Out of stock', outRows.length, 'data-act="tab" data-tab="orders"', 'red'], ['Due soon', soon.length, 'data-act="tab" data-tab="orders"', 'amber']], !crit.length, '🛒')}
+            ['Out of stock', outRows.length, 'data-act="tab" data-tab="orders"', 'red'], ['Due soon', soon.length, 'data-act="tab" data-tab="orders"', 'amber']].concat(nmList.length ? [['Not moving', nmList.length, 'data-act="nmOpen"']] : []), !crit.length, '🛒')}
           ${!useClosing() ? '' : okCard('Closing count', closingDoneToday() ? 'Done ✓' : 'Count now', 'data-act="go" data-page="closing"', [
             ['Items to count', closingItems().length, 'data-act="go" data-page="closing"']], closingDoneToday(), '🌙')}
           ${!useSales() ? '' : okCard('Shift sales', miss.length ? miss.length + ' to enter' : 'View', 'data-act="go" data-page="sales"', [
@@ -2396,6 +2400,141 @@ function ownerHome(){
       </div>
     </div>
     <div style="text-align:center;margin-top:18px;display:flex;gap:22px;justify-content:center"><button class="link" data-act="goSettings">⚙️ Settings</button><button class="link" data-act="toggleStaffView">Preview what staff see</button></div>`;
+}
+
+/* ════════════ OVERVIEW: STOCK ENTERED ON A DATE ════════════
+   Pick any day and see what came in that day (or everything logged that day).
+   A back-dated entry shows under the day it was entered FOR. */
+UI.ovDate = ''; UI.ovDayMode = 'in';
+function ovDayHTML(){
+  const ds = UI.ovDate || todayStr(), mode = UI.ovDayMode;
+  const nav = `<div class="row-flex" style="margin-bottom:10px">
+      <button class="btn sm" data-act="ovDay" data-ds="${addDaysStr(ds, -1)}" aria-label="Previous day">‹</button>
+      <input type="date" class="inp" id="ovDate" value="${ds}" max="${todayStr()}" style="flex:1;height:40px;text-align:center">
+      <button class="btn sm" data-act="ovDay" data-ds="${addDaysStr(ds, 1)}" ${ds >= todayStr() ? 'disabled' : ''} aria-label="Next day">›</button></div>
+    <div class="seg" style="margin-bottom:10px">${[['in','Stock received'],['all','All entries']].map(([k, l]) => `<button class="${mode === k ? 'on' : ''}" data-act="ovDayMode" data-m="${k}">${l}</button>`).join('')}</div>`;
+  const lineBtn = 'class="mv" style="width:100%;background:none;border-left:none;border-right:none;border-bottom:none;text-align:left"';
+  let body;
+  if (mode === 'all'){
+    const list = Object.entries(state.activityLog).filter(([, e]) => e && e.ts && e.section !== 'shopping' && dateStrFromTs(e.ts) === ds).sort((a,b) => b[1].ts - a[1].ts);
+    body = list.length ? `<div class="muted" style="font-size:13px;margin-bottom:4px">${list.length} entr${list.length === 1 ? 'y' : 'ies'} for ${esc(shortDay(ds))}</div>${list.map(([id, e]) => logLineHTML(id, e)).join('')}`
+      : '<div class="muted" style="font-size:13px">Nothing logged for this day.</div>';
+  } else {
+    const rows = intakeOn(ds).filter(r => !r.corr), paid = rows.reduce((s, r) => s + intakeSpend(r.e), 0);
+    body = rows.length ? `<div class="row-flex" style="gap:22px;margin-bottom:6px"><div><span class="muted" style="font-size:12.5px">Lines received</span><br><b style="font-size:19px">${rows.length}</b></div><div><span class="muted" style="font-size:12.5px">Paid</span><br><b style="font-size:19px">${paid ? fmtMoney(paid) : '—'}</b></div></div>
+      ${rows.map(r => { const f = itemByName(r.e.itemName), when = r.e.enteredAt || r.e.ts, later = r.e.enteredAt && dateStrFromTs(r.e.enteredAt) !== ds;
+        return `<button ${lineBtn} ${f ? `data-act="item" data-id="${f.id}"` : ''}>${kindTag('in')}<div class="m"><b>${icIn(iconForName(r.e.itemName))}${esc(stripEmoji(r.e.itemName) || r.e.itemName)}</b>${r.excluded ? ' <span class="pill">not an order</span>' : ''}
+          <small>${esc(r.e.user || '')} · ${later ? 'entered ' + esc(shortDay(dateStrFromTs(when))) + ' ' : ''}${esc(timeHM(when))}</small></div>
+          <div style="text-align:right"><div class="q" style="color:var(--green)">+${fmtNum(r.gain)} ${esc(r.e.unit || '')}</div>${intakeSpend(r.e) ? `<div class="muted" style="font-size:12px">${fmtMoney(intakeSpend(r.e))}</div>` : ''}</div></button>`; }).join('')}`
+      : '<div class="muted" style="font-size:13px">No stock received on this day.</div>';
+  }
+  return `<div class="sec">Stock by date <button class="link" data-act="ovDay" data-ds="${todayStr()}">Today</button></div><div class="card">${nav}${body}</div>`;
+}
+ACT.ovDay = a => { UI.ovDate = a.dataset.ds > todayStr() ? todayStr() : a.dataset.ds; render(); };
+ACT.ovDayMode = a => { UI.ovDayMode = a.dataset.m; render(); };
+PAGES.home.after = () => { const i = $('#ovDate'); if (i) i.onchange = () => { UI.ovDate = i.value && i.value <= todayStr() ? i.value : todayStr(); render(); }; };
+
+/* ════════════ FRIDAY "NOT MOVING" CHECK ════════════
+   Once a week (the first time the app is opened on or after Friday) every item that
+   has stock on the shelf but nothing used in the last N days (default 7) is saved as
+   that week's "not moving" list. It shows on What to order and as an alert on the
+   Overview. An item drops off by itself as soon as it is used again. */
+const LS_NM_SEEN = 'nmSeenWeek', LS_NM_NOTIFIED = 'nmNotifiedWeek';
+const nmDays = () => { const v = Number(state.settings.notMovingDays); return v > 0 ? v : 7; };
+const nmOn = () => !state.settings.notMovingOff;
+function lastFriday(ds){ const d = new Date(dsToTs(ds)).getDay(); return addDaysStr(ds, -((d - 5 + 7) % 7)); }
+// last time stock actually went out for use (used, or turned into a prepped item)
+function lastMoveTs(it){
+  return memo('lm:' + it.name, () => { let t = 0; for (const m of itemMoves(it)) if (m.delta < 0 && (m.kind === 'used' || m.kind === 'prep') && m.ts > t) t = m.ts; return t || null; });
+}
+function nmScan(days){
+  const now = Date.now(), cutoff = now - days * DAY, prof = itemUsageProfile(), items = {};
+  for (const [id, it] of itemsList()){
+    if (it.prep || !(qtyOf(it) > 0)) continue;
+    const p = prof[it.name]; if (!p || p.firstSeenTs > cutoff) continue;      // too new to judge
+    const lm = lastMoveTs(it); if (lm && lm >= cutoff) continue;
+    items[id] = { name: it.name, qty: qtyOf(it), unit: it.unit || '', lastUseTs: lm || 0 };
+  }
+  return items;
+}
+async function nmCheck(force){
+  if (!loaded || !currentUser()) return null;
+  if (!force && !nmOn()) return null;
+  const wk = lastFriday(todayStr());
+  if (!force && state.notMoving && state.notMoving.weekOf === wk) return null;
+  const days = nmDays(), items = nmScan(days);
+  state.notMoving = { weekOf: wk, at: Date.now(), days, by: currentUser(), items };
+  await saveState();
+  return Object.keys(items).length;
+}
+// this week's list, minus anything used since the check, deleted, or run down to zero
+function nmLive(){
+  const rv = state.notMoving; if (!rv || !rv.items) return [];
+  const out = [];
+  for (const id of Object.keys(rv.items)){
+    const it = state.inventoryItems[id]; if (!it || it.prep || !(qtyOf(it) > 0)) continue;
+    const lm = lastMoveTs(it); if (lm && lm > (rv.at || 0)) continue;
+    out.push({ id, it, lm, idle: lm ? (Date.now() - lm) / DAY : null, value: stockValue(it) });
+  }
+  return out.sort((a,b) => (b.value || 0) - (a.value || 0) || (b.idle ?? 1e9) - (a.idle ?? 1e9) || a.it.name.localeCompare(b.it.name));
+}
+function nmSectionHTML(){
+  const rv = state.notMoving; if (!rv || !nmOn()) return '';
+  let list = nmLive();
+  if (UI.ordSup) list = list.filter(x => UI.ordSup === '__none' ? !(x.it.supplier || '').trim() : (x.it.supplier || '') === UI.ordSup);
+  const sitting = list.reduce((s, x) => s + (x.value || 0), 0);
+  const head = `<div class="sec" id="nmSec">Not moving <span>${list.length}</span></div>
+    <p class="note" style="margin-top:-4px">Friday check, ${esc(shortDay(rv.weekOf))}: in stock but nothing used for ${rv.days} days${sitting ? ` · <b>${fmtMoney(sitting)}</b> sitting on the shelf` : ''}. Hold off reordering these. Each one drops off once it's used. <button class="link" data-act="nmSettings">Change</button></p>`;
+  if (!list.length) return head + '<div class="okline">✓ Everything flagged on Friday has moved since</div>';
+  return head + list.map(x => { const u = esc(x.it.unit || ''), onList = !!state.shoppingList['inv_' + x.id];
+    return `<div class="oc">
+      <button class="oc-top" data-act="item" data-id="${x.id}">
+        <div class="nm"><b>${icIn(itemIcon(x.it))}${esc(stripEmoji(x.it.name) || x.it.name)}</b><small>${x.lm ? `Last used ${fmtDays(x.idle)} ago (${esc(dayMonth(x.lm))})` : 'No use logged yet'}</small></div>
+        <div class="have"><b>${fmtNum(qtyOf(x.it))} <span style="font-weight:500;color:var(--ink-3);font-size:12px">${u}</span></b>${x.value ? fmtMoney(x.value) + ' sitting' : '<span class="pill">Not moving</span>'}</div></button>
+      <div class="oc-bot"><div class="sg">${onList ? '⚠️ Still on the shopping list' : 'Don’t reorder until it moves'}</div>
+        ${onList ? `<button class="btn sm" data-act="addToList" data-id="${x.id}">Take off list</button>` : ''}<button class="btn sm ghost" data-act="nmDismiss" data-id="${x.id}">Dismiss</button></div>
+    </div>`; }).join('');
+}
+ACT.nmOpen = () => {
+  if (state.notMoving) localStorage.setItem(LS_NM_SEEN, state.notMoving.weekOf);
+  UI.ordSeg = 'suggest'; goTab('orders');
+  requestAnimationFrame(() => { const e = $('#nmSec'); if (e){ e.scrollIntoView({ block:'start' }); window.scrollBy(0, -90); } });
+};
+ACT.nmDismiss = async a => {
+  const rv = state.notMoving; if (!rv || !rv.items) return;
+  delete rv.items[a.dataset.id]; await saveState(); render(); toast('Taken off this week’s not-moving list');
+};
+ACT.nmSettings = () => {
+  const notif = !('Notification' in window) ? '' : Notification.permission === 'granted' ? 'On' : Notification.permission === 'denied' ? 'Blocked in phone settings' : 'Off';
+  openSheet({ title:'Not-moving check', sub:'Every Friday', body: `
+    <button class="toggle ${nmOn() ? 'on' : ''}" id="nmOnT" type="button"><span class="sw"></span><span class="tx">Check every Friday<small>Alert on the Overview, and the list on What to order</small></span></button>
+    <div class="f"><label>Not moving = nothing used for (days)</label><input id="nmDaysIn" inputmode="numeric" value="${esc(state.settings.notMovingDays ?? '')}" placeholder="7"></div>
+    <p class="note">Only items with stock on the shelf are checked. Items added in the last few days and prepped items are skipped.${state.notMoving ? ` Last check: ${esc(shortDay(state.notMoving.weekOf))}, ${Object.keys(state.notMoving.items || {}).length} items.` : ''}</p>
+    ${notif ? `<button class="btn ghost block" data-act="notifPerm" style="margin-bottom:10px">📲 Phone notifications: ${esc(notif)}</button>` : ''}
+    <button class="btn block" data-act="nmRunNow">Run the check now</button>`,
+    foot:'<button class="btn primary block" id="nmSave">Save</button>',
+    mount(){
+      $('#nmOnT').onclick = () => $('#nmOnT').classList.toggle('on');
+      $('#nmSave').onclick = async () => { const v = Number($('#nmDaysIn').value);
+        state.settings.notMovingDays = $('#nmDaysIn').value.trim() !== '' && v > 0 ? Math.round(v) : null;
+        state.settings.notMovingOff = $('#nmOnT').classList.contains('on') ? null : true;
+        closeSheet(); await saveState(); render(); toast('Saved'); };
+    } });
+};
+ACT.nmRunNow = async () => {
+  const n = await nmCheck(true); closeSheet();
+  if (n == null){ toast('Pick your name first'); return; }
+  localStorage.removeItem(LS_NM_SEEN);
+  toast(n ? `🐢 ${n} item${n === 1 ? '' : 's'} not moving` : '✓ Everything in stock is moving');
+  ACT.nmOpen();
+};
+function nmNotify(){
+  const rv = state.notMoving;
+  if (!rv || !nmOn() || !isOwnerName() || !('Notification' in window) || Notification.permission !== 'granted') return;
+  if (localStorage.getItem(LS_NM_NOTIFIED) === rv.weekOf) return;
+  const list = nmLive(); if (!list.length) return;
+  try { new Notification('OneStop DriveIn', { body:`🐢 ${list.length} item${list.length === 1 ? '' : 's'} not moving this week: ` + list.slice(0, 4).map(x => stripEmoji(x.it.name) || x.it.name).join(', ') + (list.length > 4 ? '…' : '') });
+    localStorage.setItem(LS_NM_NOTIFIED, rv.weekOf); } catch(e){}
 }
 
 /* activity feed (bell) */
@@ -2533,6 +2672,7 @@ PAGES.item = {
       if (m.kind === 'used') return { t:`Used ${q}`, c:'red', ic:'−' };
       if (m.kind === 'waste') return { t:`Wasted ${q}`, c:'amber', ic:'🗑' };
       if (m.kind === 'prep') return m.delta < 0 ? { t:`Prepped ${q} into ${(String(m.e.detail || '').match(/ into (.+?) by /) || [, 'a prepped item'])[1]}`, c:'blue', ic:'🍳' } : { t:`Made ${q}`, c:'blue', ic:'🍳' };
+      if (m.kind === 'count' && m.e.beforeQty == null) return { t:`Opening stock ${q}`, c:'blue', ic:'≡' };
       if (m.kind === 'count') return m.delta < 0 ? { t:`Counted — ${q} less than expected`, c:'red', ic:'≡' } : { t:`Counted — ${q} more than expected`, c:'blue', ic:'≡' };
       return { t:(m.delta > 0 ? 'Added ' : 'Removed ') + q, c:'gray', ic:'•' };
     };
@@ -2571,6 +2711,7 @@ PAGES.item = {
         ${kids.length ? `<div class="infoline"><span>Prepped into</span><b>${kids.map(k => `${esc(stripEmoji(k.it.name) || k.it.name)} (${fmtNum(qtyOf(k.it))} left)`).join(', ')}</b></div>` : ''}
         ${it.notes ? `<p class="note">${esc(it.notes)}</p>` : ''}
         <button class="btn block ghost" style="margin-top:10px" data-act="editItem" data-id="${ctx.id}">Edit item</button>
+        ${isOwnerName() ? `<button class="btn block ghost" style="margin-top:8px;color:var(--red)" data-act="itemFresh" data-id="${ctx.id}">🧹 Fresh start for this item</button>` : ''}
       </div>
 
       <details class="fold" data-k="adv"><summary>Detailed records <span class="sum-sub">for checking</span></summary><div class="fold-body">
@@ -3093,6 +3234,55 @@ ACT.deleteItem = async a => {
   closeSheet(); await saveState(); goTab('items'); toast('🗑 Deleted');
 };
 
+/* ---------- fresh start for ONE item ----------
+   Clears only this item's history (received, used, counts, wasted, prepped) and
+   starts it again from what is on the shelf now. Every other item is untouched.
+   The item itself — unit, price, supplier, low level — stays. Can be undone. */
+const itemLogIds = name => Object.entries(state.activityLog).filter(([, e]) => e && e.section === 'inventory' && e.itemName === name).map(([id]) => id);
+ACT.itemFresh = a => {
+  if (!isOwnerName()){ toast('Only an owner can clear history'); return; }
+  const id = a.dataset.id, it = state.inventoryItems[id]; if (!it) return;
+  const n = itemLogIds(it.name).length, u = esc(it.unit || ''), cur = hasQty(it) ? fmtNum(qtyOf(it)) : '';
+  openSheet({ title:'Fresh start: ' + (stripEmoji(it.name) || it.name), sub:'Only this item — nothing else changes', body: `
+    <div class="preview bad">This deletes the <b>${n}</b> history entr${n === 1 ? 'y' : 'ies'} for ${esc(stripEmoji(it.name) || it.name)}: received, used, counts, wasted. The item, its unit, price, supplier and low level stay. No other item is touched. You can undo right after.</div>
+    <div class="f"><label>What's on the shelf now?</label>
+      <div class="amt"><input id="ifsQty" inputmode="decimal" autocomplete="off" placeholder="${cur || '0'}"><select disabled><option>${u || '—'}</option></select></div>
+      <div class="qchips">${cur ? `<button type="button" data-v="${qtyOf(it)}">Keep ${cur} ${u}</button>` : ''}<button type="button" data-v="0">0 — none</button></div></div>
+    <div class="f"><label>Starting from</label><input type="date" id="ifsDate" value="${todayStr()}" max="${todayStr()}"><div class="hint">The day the new count is for. Reports before this date will show nothing for this item.</div></div>`,
+    foot:`<button class="btn primary block" id="ifsGo" style="background:var(--red);border-color:var(--red);color:#fff">Fresh start for this item</button>`,
+    mount(){
+      $$('#sheet .qchips button').forEach(b => b.onclick = () => { $('#ifsQty').value = b.dataset.v; });
+      $('#ifsGo').onclick = () => itemFreshGo(id);
+      setTimeout(() => $('#ifsQty') && $('#ifsQty').focus(), 250);
+    } });
+};
+async function itemFreshGo(id){
+  const it = state.inventoryItems[id]; if (!it) return closeSheet();
+  if (!currentUser()){ toast('Pick your name first'); return; }
+  const raw = $('#ifsQty').value.trim(), q = Number(raw);
+  if (raw === '' || isNaN(q) || q < 0){ toast('Enter what is on the shelf now (0 if nothing)'); $('#ifsQty').focus(); return; }
+  const ds = $('#ifsDate').value || todayStr(); if (ds > todayStr()){ toast('That date is in the future'); return; }
+  const ids = itemLogIds(it.name), unit = it.unit || '', name = stripEmoji(it.name) || it.name;
+  if (!confirm(`Clear all ${ids.length} history entries for ${name} and start it at ${fmtNum(q)} ${unit}${ds !== todayStr() ? ' on ' + shortDay(ds) : ''}?\n\nNo other item changes.`)) return;
+  const qty = r3(q), ts = tsForDate(ds), now = Date.now(), user = currentUser();
+  const snap = { item: JSON.parse(JSON.stringify(it)), log: {}, excl: {}, nm: state.notMoving && state.notMoving.items && state.notMoving.items[id] ? JSON.parse(JSON.stringify(state.notMoving.items[id])) : null };
+  // keep the last price paid, so stock value still works once the history is gone
+  const paid = unitRateMap()[it.name]; if (!(Number(it.rate) > 0) && paid) it.rate = r3(paid.rate);
+  for (const lid of ids){ snap.log[lid] = state.activityLog[lid]; delete state.activityLog[lid]; if (state.orderExclusions[lid]){ snap.excl[lid] = true; delete state.orderExclusions[lid]; } }
+  if (snap.nm) delete state.notMoving.items[id];
+  it.quantity = qty; it.updatedAt = Math.max(ts, now); it.lastAddedAt = null; it.lastAddedQty = null;
+  const newLog = addLogEntry('inventory', 'update', it.name, `opening stock (fresh start for this item) by ${user} — ${fmtNum(qty)} ${unit} · ${ids.length} old entries cleared${ds !== todayStr() ? ` · as of ${shortDay(ds)}` : ''}`,
+    { ts, enteredAt: now, category: it.category || '', beforeQty: null, afterQty: qty, unit, reason: 'spot count', kind: 'count' });
+  closeSheet(); await saveState(); render();
+  toast(`🧹 ${name} starts fresh at ${fmtNum(qty)} ${unit}`, async () => {
+    state.inventoryItems[id] = snap.item;
+    delete state.activityLog[newLog];
+    Object.assign(state.activityLog, snap.log); Object.assign(state.orderExclusions, snap.excl);
+    if (snap.nm && state.notMoving){ state.notMoving.items = state.notMoving.items || {}; state.notMoving.items[id] = snap.nm; }
+    await saveState(); render(); toast('Fresh start undone');
+  });
+}
+
 /* ---------- reorder rules for one item ---------- */
 ACT.itemRules = a => {
   const id = a.dataset.id, it = state.inventoryItems[id], cfg = roCfg(), known = unitRateMap()[it.name];
@@ -3355,10 +3545,11 @@ function suggestHTML(){
   const pending = [...crit, ...soon].filter(r => r.suggest != null && !state.shoppingList['inv_' + r.id]);
   let rows = UI.ordAll ? all : [...crit, ...soon];
   if (UI.ordSup) rows = rows.filter(r => UI.ordSup === '__none' ? !(r.it.supplier || '').trim() : (r.it.supplier || '') === UI.ordSup);
-  const groups = [['crit','Order now','red'],['soon','Due soon','amber'],['ok','On track','green'],['idle','Not moving',''],['nodata','No history yet',''],['off','Left out','']];
+  const groups = [['crit','Order now','red'],['soon','Due soon','amber'],['ok','On track','green'],['idle','Not moving (45+ days)',''],['nodata','No history yet',''],['off','Left out','']];
+  const nmIds = new Set(nmOn() ? nmLive().map(x => x.id) : []);   // already shown in this week's Not moving list
   let body = '';
   for (const [k, name] of groups){
-    const g = rows.filter(r => r.status === k); if (!g.length) continue;
+    const g = rows.filter(r => r.status === k && !(k === 'idle' && nmIds.has(r.id))); if (!g.length) continue;
     body += `<div class="sec">${name} <span>${g.length}</span></div>` + g.map(roCardHTML).join('');
   }
   return `
@@ -3376,6 +3567,7 @@ function suggestHTML(){
       <button class="chip ${UI.ordAll ? 'on' : ''}" data-act="ordAll">Show all items</button>
     </div>
     ${body || emptyState('✓', 'Nothing needs ordering right now', 'Tap “Show all items” to see every item.')}
+    ${nmSectionHTML()}
     <details class="fold" style="margin-top:14px"><summary>How is this worked out?</summary><div class="fold-body note" style="margin:0 14px 14px;padding:0">Each item's daily use (from shift sales where linked, otherwise the last ${roCfg().burnWindow} days of logged use) gives its cover. It's flagged when cover drops to delivery time + buffer, when it's below your low level, or when it's past its usual reorder date. <br><button class="link" data-act="orderReview">Review what counts as a delivery</button></div></details>`;
 }
 function roCardHTML(r){
@@ -4073,6 +4265,7 @@ PAGES.settings = {
       <div class="sec">Stock rules</div>
       <div class="list">
         <button class="li" data-act="roRules"><div class="ic">⚙️</div><div class="mid"><div class="t">Reorder rules</div><div class="s">Delivery time, buffer, order size</div></div>${ICON.chev}</button>
+        <button class="li" data-act="nmSettings"><div class="ic">🐢</div><div class="mid"><div class="t">Friday not-moving check</div><div class="s">${nmOn() ? `On · nothing used for ${nmDays()} days` : 'Off'}</div></div>${ICON.chev}</button>
         <button class="li" data-act="lowByUnit"><div class="ic">⚠️</div><div class="mid"><div class="t">Low-stock levels by unit</div><div class="s">Set once for every kg item, every packet item…</div></div>${ICON.chev}</button>
         <button class="li" data-act="prepSetup"><div class="ic">🍳</div><div class="mid"><div class="t">Prepped items</div><div class="s">${prepItems().length} set up · boiled / cooked ahead, leftovers carried over</div></div>${ICON.chev}</button>
         ${!useSales() ? '' : `<button class="li" data-act="editPortions"><div class="ic">🍗</div><div class="mid"><div class="t">Portion chart</div><div class="s">What one plate or biryani takes from stock</div></div>${ICON.chev}</button>`}
@@ -4294,7 +4487,9 @@ function maybeNotify(){
   await loadState();
   render();
   startSync();
-  setInterval(() => { maybeNotify(); if (route.page === 'home' && !sheetOpen()) { const a = document.activeElement; if (!(a && ['INPUT','TEXTAREA','SELECT'].includes(a.tagName))) render(); } }, 60000);
+  const weekly = async () => { try { if (await nmCheck() != null && !sheetOpen()) render(); nmNotify(); } catch(e){ console.error('not-moving check', e); } };
+  weekly();
+  setInterval(() => { weekly(); maybeNotify(); if (route.page === 'home' && !sheetOpen()) { const a = document.activeElement; if (!(a && ['INPUT','TEXTAREA','SELECT'].includes(a.tagName))) render(); } }, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden){ bumpCaches(); if (!sheetOpen()) render(); } });
 })();
 </script>
