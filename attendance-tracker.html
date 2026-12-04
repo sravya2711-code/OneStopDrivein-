@@ -318,6 +318,11 @@
   .paid-diff{display:block; margin-top:4px; font-size:12px; font-weight:700; color:var(--absent);}
   .extra-del{border:1px solid var(--line); background:#fff; color:var(--absent); border-radius:6px;
     font-size:11px; padding:1px 6px; margin-left:4px; cursor:pointer;}
+  .add-ded-btn{width:100%; padding:10px; margin-top:10px; border:1.5px dashed var(--absent);
+    background:#FBEFEC; color:var(--absent); border-radius:10px; font-weight:700; font-size:13px; font-family:inherit;}
+  .ded-edit{border:0; background:none; color:var(--absent); font:inherit; font-weight:700; padding:0; cursor:pointer;}
+  .hist-item.k-deduct{border-left-color:var(--absent); background:#FCF3F1;}
+  .hist-item.k-deduct .amt.in{color:var(--absent);}
   .add-extra-btn{width:100%; padding:10px; margin-top:10px; border:1.5px dashed var(--present);
     background:#EEF6EF; color:var(--present); border-radius:10px; font-weight:700; font-size:13px; font-family:inherit;}
   .breakdown .row.muted-row{color:var(--ink-soft); font-size:12px;}
@@ -1470,9 +1475,65 @@ function salaryNet(w, parts){
   // Extras she has marked as handed over on their own (separately from the salary).
   const payRec = getPayment(w, parts);
   const extraPaidSep = extras.filter(x=> extraPaidSeparately(x, payRec)).reduce((s,x)=> s + (Number(x.amount)||0), 0);
+  // Amounts taken off by hand, each with its reason (damage, shortage, loss …).
+  const deductions = deductionsFor(w, parts);
+  const dedTotal = deductions.reduce((s,x)=> s + (Number(x.amount)||0), 0);
   return {e, advs, recovered, givenNow, advTotal: recovered, owedBefore, owedAfter, tip,
-          canteenList, canteenTotal, ct, food, extras, extraTotal, extraPaidSep,
-          net: e.earned + tip - recovered - canteenTotal + food.pay + extraTotal};
+          canteenList, canteenTotal, ct, food, extras, extraTotal, extraPaidSep, deductions, dedTotal,
+          net: e.earned + tip - recovered - canteenTotal + food.pay + extraTotal - dedTotal};
+}
+// ---- manual deductions (amount + reason) — stored per pay period like extras ----
+function deductionsFor(w, parts){
+  return ((state.deductions||{})[paymentKey(w, parts)] || []);
+}
+function removeDeduction(w, parts, id){
+  const k = paymentKey(w, parts);
+  if(!state.deductions || !state.deductions[k]) return;
+  state.deductions[k] = state.deductions[k].filter(x=> x.id!==id);
+  if(!state.deductions[k].length) delete state.deductions[k];
+}
+function openDeductModal(workerId, parts, editId){
+  const w = state.workers.find(x=> x.id===workerId);
+  if(!w) return;
+  const ex = editId ? deductionsFor(w, parts).find(v=> v.id===editId) : null;
+  const b = scopeBounds(w, parts);
+  const defDate = ex ? ex.date : ((todayStr()>=b.start && todayStr()<=b.end) ? todayStr() : b.end);
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.innerHTML = `
+    <div class="modal">
+      <h3>➖ ${w.te} — జీతం కోత<span class="en2" style="font-weight:400">${w.name} · deduct an amount from salary</span></h3>
+      <div class="period-hint bad">${scopeLabelOf(w, parts)} జీతం నుండి తీసివేయబడుతుంది<span class="en2">Comes off the ${scopeLabelOf(w, parts)} salary</span></div>
+      <div class="field"><label>ఎంత కోత? (Amount deducted ₹)</label>
+        <input type="number" inputmode="numeric" id="dedAmt" placeholder="0" value="${ex?ex.amount:''}"></div>
+      <div class="field"><label>ఎందుకు? (Reason)</label>
+        <input type="text" id="dedReason" placeholder="e.g. గ్లాస్ పగలగొట్టారు / cash short / లేట్‌గా వచ్చారు" value="${ex?escapeText(ex.reason):''}"></div>
+      <div class="field"><label>తేదీ (Date)</label><input type="date" id="dedDate" value="${defDate}"></div>
+      ${getPayment(w, parts) ? '<div class="fieldhint">ఈ జీతం ఇప్పటికే చెల్లించారు — కోత తర్వాత తేడా జీతం కార్డ్‌పై కనిపిస్తుంది.<span class="en2">This salary is already marked paid — the difference will show on the card.</span></div>' : ''}
+      <div class="modal-actions">
+        <button class="btn ghost" id="dedCancel">రద్దు</button>
+        <button class="btn primary" id="dedSave" disabled>సేవ్ చేయండి</button>
+      </div>
+    </div>`;
+  document.body.appendChild(bg);
+  const amtEl = bg.querySelector('#dedAmt'), rsEl = bg.querySelector('#dedReason'), saveEl = bg.querySelector('#dedSave');
+  const check = ()=>{ saveEl.disabled = !(Number(amtEl.value)>0 && rsEl.value.trim()); };
+  amtEl.addEventListener('input', check); rsEl.addEventListener('input', check); check();
+  amtEl.focus();
+  bg.querySelector('#dedCancel').addEventListener('click', ()=> bg.remove());
+  bg.addEventListener('click', e=>{ if(e.target===bg) bg.remove(); });
+  saveEl.addEventListener('click', ()=>{
+    const amount = Number(amtEl.value)||0, reason = rsEl.value.trim();
+    if(!(amount>0) || !reason) return;
+    const date = bg.querySelector('#dedDate').value || defDate;
+    if(ex){ ex.amount = amount; ex.reason = reason; ex.date = date; ex.editedAt = Date.now(); }
+    else {
+      if(!state.deductions) state.deductions = {};
+      const k = paymentKey(w, parts);
+      (state.deductions[k] = state.deductions[k] || []).push({id:'d'+Date.now(), amount, reason, date, at: Date.now()});
+    }
+    saveState(); bg.remove(); render();
+  });
 }
 // ---- extra pay (manual, with a reason) — stored per pay period like tips ----
 // An extra counts as "paid separately" only when it was NOT part of the salary payment:
@@ -1850,6 +1911,7 @@ function normalizeState(){
     state.foodFixV2 = true;
   }
   if(!state.extras || typeof state.extras !== 'object') state.extras = {};
+  if(!state.deductions || typeof state.deductions !== 'object') state.deductions = {};
   if(!state.laxman) state.laxman = {periods:{}, months:{}};
   if(!state.laxman.periods) state.laxman.periods = {};
   if(!state.laxman.months) state.laxman.months = {};
@@ -2198,7 +2260,7 @@ function renderSalary(){
 function salaryCardsHTML(list, parts){
   return list.map(w=>{
       const {isMonthly, exempt, stats, missedDays, dim, daysThisPeriod, dailyRate, fullPeriodAmount, monthTotal, deduction, penaltyRate, warnDeductDays, warningDeduction, notEmployedDays, earned} = computeEarned(w, parts);
-      const {advs, recovered, givenNow, owedBefore, owedAfter, tip, canteenList, canteenTotal, ct, food, extras, extraTotal, extraPaidSep, net} = salaryNet(w, parts);
+      const {advs, recovered, givenNow, owedBefore, owedAfter, tip, canteenList, canteenTotal, ct, food, extras, extraTotal, extraPaidSep, deductions, dedTotal, net} = salaryNet(w, parts);
       // What has actually been handed over so far, and what is still left to give.
       const paid = getPayment(w, parts);
       const givenSoFar = (paid ? (Number(paid.amount)||0) : 0) + extraPaidSep;
@@ -2272,7 +2334,10 @@ function salaryCardsHTML(list, parts){
             <div class="fb-row fb-total"><span>ఆహార ఖర్చుల మొత్తం<span class="en2">Food expenses total (separate)</span></span><span>${fmtRupee(food.give)}</span></div>
           </div>`;
       }
-      const advRows = givenRow +
+      const dedRows = deductions.map(x=> `<div class="row warn ded-row"><span>➖ కోత · ${escapeText(x.reason)}<span class="en2">Deducted${x.date?' · '+fmtShort(x.date):''}</span></span>
+           <span><button class="ded-edit" data-w="${w.id}" data-x="${x.id}" title="మార్చండి">-${fmtRupee(x.amount)} ✏️</button> <button class="extra-del ded-del" data-w="${w.id}" data-x="${x.id}" title="తొలగించు">✕</button></span></div>`).join('')
+        + (deductions.length>1 ? `<div class="row warn"><span>మొత్తం కోత (total deducted)</span><span>-${fmtRupee(dedTotal)}</span></div>` : '');
+      const advRows = givenRow + dedRows +
         `<div class="row${recovered>0?' warn':''}"><span>అడ్వాన్స్ వసూలు (taken from salary)</span><span>-${fmtRupee(recovered)}</span></div>` +
         canteenRow + foodRows +
         extras.map(x=> `<div class="row extra-row"><span>➕ అదనపు జీతం · Extra pay<span class="en2">${escapeText(x.reason)}${x.date?' · '+fmtShort(x.date):''}</span></span>
@@ -2331,6 +2396,7 @@ function salaryCardsHTML(list, parts){
         </div>` : `
         <button class="pay-btn" data-w="${w.id}" data-net="${leftToGive}">✓ జీతం చెల్లించారు (Mark salary paid)</button>`}
         <button class="add-extra-btn" data-w="${w.id}">+ అదనపు జీతం ఇవ్వండి (Give extra pay)</button>
+        <button class="add-ded-btn" data-w="${w.id}">− కోత జోడించండి — మొత్తం + కారణం (Deduct amount with reason)</button>
         <button class="add-advance-btn" data-w="${w.id}" data-type="given">+ అడ్వాన్స్ జోడించండి (Add advance)</button>
         <button class="add-advance-btn deduct-btn" data-w="${w.id}" data-type="repaid">\u2212 జీతం నుండి అడ్వాన్స్ తీసివేయండి (Deduct advance from salary)</button>
       </div>`;
@@ -2379,6 +2445,21 @@ function bindSalaryCards(main, parts){
   main.querySelectorAll('.add-extra-btn').forEach(btn=>{
     btn.addEventListener('click', ()=> openExtraPayModal(btn.dataset.w, parts));
   });
+  main.querySelectorAll('.add-ded-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=> openDeductModal(btn.dataset.w, parts));
+  });
+  main.querySelectorAll('.ded-edit').forEach(btn=>{
+    btn.addEventListener('click', ()=> openDeductModal(btn.dataset.w, parts, btn.dataset.x));
+  });
+  main.querySelectorAll('.ded-del').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const w = state.workers.find(x=> x.id===btn.dataset.w);
+      const x = deductionsFor(w, parts).find(v=> v.id===btn.dataset.x);
+      if(x && confirm('ఈ కోత తొలగించాలా?\nRemove deduction of '+fmtRupee(x.amount)+' ('+x.reason+')?')){
+        removeDeduction(w, parts, x.id); saveState(); render();
+      }
+    });
+  });
   main.querySelectorAll('.xp-btn').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       const w = state.workers.find(x=>x.id===btn.dataset.w);
@@ -2397,7 +2478,7 @@ function bindSalaryCards(main, parts){
   main.querySelectorAll('.extra-edit').forEach(btn=>{
     btn.addEventListener('click', ()=> openExtraPayModal(btn.dataset.w, parts, btn.dataset.x));
   });
-  main.querySelectorAll('.extra-del').forEach(btn=>{
+  main.querySelectorAll('.extra-del:not(.ded-del)').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       const w = state.workers.find(x=>x.id===btn.dataset.w);
       const x = extrasFor(w, parts).find(v=> v.id===btn.dataset.x);
@@ -3044,6 +3125,22 @@ function paymentHistory(){
       });
     });
   });
+  // 1c. amounts deducted by hand, with the reason — not cash, shown for the record only
+  Object.keys(state.deductions||{}).forEach(k=>{
+    const wid = k.split('|')[0];
+    const bits = (k.split('|')[1]||'').split('-');
+    const parts = {y:Number(bits[0]), m:Number(bits[1]), half: bits[2]==='M' ? 1 : Number(bits[2])};
+    const w = state.workers.find(x=>x.id===wid);
+    const scopeLabel = bits[2]==='M' ? periodBottomLabel(parts)+' · పూర్తి నెల' : periodTopLabel(parts)+' '+periodBottomLabel(parts);
+    (state.deductions[k]||[]).forEach(x=>{
+      rows.push({
+        group:'deduct', key:'ded|'+k+'|'+x.id, date:x.date||todayStr(), at:x.at||0, amount:Number(x.amount)||0,
+        note:x.reason||'', dir:'in', readonly:true,
+        title: (w ? w.te : wid) + (w && isClosed(w) ? ' (మాజీ)' : '') + ' · జీతం కోత',
+        sub: 'కోత (deduction) · '+scopeLabel, tag: w ? w.name : wid
+      });
+    });
+  });
   // 2. roti/naan paid, per fortnight  {'2026-7-1': {paid:{...}}}
   Object.keys((state.laxman&&state.laxman.periods)||{}).forEach(k=>{
     const rec = state.laxman.periods[k].paid;
@@ -3137,6 +3234,7 @@ function renderHistory(){
     let g = groups.find(x=>x.label===label);
     if(!g){ g = {label, items:[], out:0, in:0}; groups.push(g); }
     g.items.push(r);
+    if(r.group==='deduct') return;            // not cash — kept out of the month's totals
     if(r.dir==='out') g.out += r.amount; else g.in += r.amount;
   });
 
@@ -3150,6 +3248,7 @@ function renderHistory(){
     salary:    {cls:'k-salary',   icon:'💰', word:'జీతం ఇచ్చాము'},
     advgiven:  {cls:'k-advgiven', icon:'📤', word:'అడ్వాన్స్ ఇచ్చాము'},
     advrepaid: {cls:'k-advrep',   icon:'📥', word:'వసూలు అయింది'},
+    deduct:    {cls:'k-deduct',   icon:'➖', word:'కోత'},
     roti:      {cls:'k-other',    icon:'🫓', word:'ఇచ్చాము'},
     laxman:    {cls:'k-other',    icon:'🧾', word:'—'}
   };
@@ -3195,6 +3294,7 @@ function renderHistory(){
       ${chip('salary','జీతం (Salary)')}
       ${chip('advgiven','అడ్వాన్స్ ఇచ్చాము')}
       ${chip('advrepaid','వసూలు')}
+      ${chip('deduct','కోత (Deductions)')}
       ${chip('roti','రొట్టె (Roti)')}
       ${chip('laxman','లక్ష్మణ్ (Container)')}
     </div>
@@ -3218,7 +3318,7 @@ function renderHistory(){
               <div class="s">${r.sub}</div>
               ${r.note?`<div class="n">📝 ${r.note}</div>`:''}
             </div>
-            <div class="amt ${r.dir}">${r.dir==='out'?'−':'+'}${fmtRupee(r.amount)}<small>${word}</small></div>
+            <div class="amt ${r.dir}">${r.group==='deduct'?'':(r.dir==='out'?'−':'+')}${fmtRupee(r.amount)}<small>${word}</small></div>
             ${r.readonly ? `<span class="lock" title="జీతం ట్యాబ్‌లో మార్చండి">🔒</span>`
                          : `<button class="del" data-k="${r.key}">✕</button>`}
           </div>`;
@@ -3411,7 +3511,7 @@ function dueSectionHTML(dues){
           const open = !!openDues[k];
           return `<div class="due-row">
               <div class="lbl">${scopeLabelOf(w, x.parts)}${x.isFinal?' · చివరి జీతం':''}
-                <span>హాజరు ${st.present}P · ${st.half}½ · ${st.absent}A${x.sn.recovered?' · అడ్వాన్స్ కోత '+fmtRupee(x.sn.recovered):''}${x.sn.canteenTotal?' · క్యాంటీన్ '+fmtRupee(x.sn.canteenTotal):''}</span></div>
+                <span>హాజరు ${st.present}P · ${st.half}½ · ${st.absent}A${x.sn.recovered?' · అడ్వాన్స్ కోత '+fmtRupee(x.sn.recovered):''}${x.sn.canteenTotal?' · క్యాంటీన్ '+fmtRupee(x.sn.canteenTotal):''}${x.sn.dedTotal?' · కోత '+fmtRupee(x.sn.dedTotal)+' ('+x.sn.deductions.map(v=>escapeText(v.reason)).join(', ')+')':''}</span></div>
               <div class="amt">${fmtRupee(x.left)}</div>
               <button class="due-open" data-k="${k}">${open?'దాచు ▴':'తెరువు ▾'}</button>
             </div>
