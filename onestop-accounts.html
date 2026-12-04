@@ -302,7 +302,7 @@ body{overscroll-behavior-y:contain}
 
 <header>
   <div class="syncrow">
-    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v4dec-c</span></div>
+    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v4dec-d</span></div>
   </div>
   <div class="brandrow">
     <div class="brandbox">
@@ -3010,7 +3010,13 @@ function renderOneStop(){
   /* Opening and closing are running balances — everything up to that day, not the
      day's own takings. Showing both, with the sum between them, stops the closing
      figure being read as money earned in the period. */
-  const openAt  = closingAsAt(shiftDay(RANGE.from, -1));
+  /* FIX: when the box was counted on the first day of the period, that count IS
+     the opening. The old line always took the previous day's closing, so a fresh
+     count of 0 on 1 Dec still showed 30 Nov's ₹11,217 as the opening. */
+  const openAt  = (() => {
+    const first = chain().find(x => (x.r.d||'') >= RANGE.from);
+    return first && first.r.d === RANGE.from ? first.open : closingAsAt(shiftDay(RANGE.from, -1));
+  })();
   const closeAt = closingAsAt(RANGE.to), foodNow = closingAsAt(istToday());
   $('#s_openK').textContent  = 'Opening on ' + dLabel(RANGE.from);
   $('#s_open').textContent   = '₹' + money(openAt);
