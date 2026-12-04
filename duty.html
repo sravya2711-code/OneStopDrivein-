@@ -103,6 +103,13 @@
   .worker-card:active{transform:scale(.96); background:#fff7e2;}
   .worker-card .emoji{font-size:2.6rem; display:block; margin-bottom:8px;}
   .worker-card .name{font-size:1.15rem; font-weight:700; color:var(--navy);}
+  .worker-card{position:relative;}
+  .worker-card.del-mode{border-color:#f0c9c4; background:#fff8f7;}
+  .wc-del{position:absolute; top:6px; right:6px; border:1px solid #f0c9c4; background:#fdf0ef; color:#c0392b;
+    border-radius:9px; padding:5px 8px; font-size:.75rem; font-weight:700; cursor:pointer;}
+  .dw-row{display:flex; align-items:center; gap:10px; border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:8px;}
+  .dw-name{flex:1; font-weight:700; color:var(--navy); font-size:.95rem;}
+  .dw-role{font-size:.72rem; color:#a58a2a; font-weight:400;}
 
   /* Day select */
   .day-grid{
@@ -664,7 +671,7 @@ body{overscroll-behavior-y:contain}
   <!-- home sections (feature cards + notice banners) are drawn from data so
        each one can be edited, hidden or re-ordered — see renderHome() -->
   <div id="homeSections"></div>
-  <button class="edit-toggle" id="homeEditToggle" onclick="toggleHomeEdit()">✏️ విభాగాలు మార్చు / తీసివేయి (Edit sections)</button>
+  <button class="edit-toggle" id="homeEditToggle" onclick="toggleHomeEdit()">✏️ పనివారు & విభాగాలు మార్చు / తీసివేయి (Edit)</button>
 </div>
 
 <!-- SCREEN 2: checklist -->
@@ -886,6 +893,20 @@ body{overscroll-behavior-y:contain}
     </div>
     <button class="btn" style="width:100%;margin-top:14px;background:#eef3fb;color:#1c3363;border:1px solid #cdd6e6;" onclick="openNamesModal()">👥 పనివారి పేర్లు మార్చండి (Edit worker names)</button>
     <button class="btn" style="width:100%;margin-top:10px;background:#e6f3e9;color:#155230;border:1px solid #bfe0c8;" onclick="closeSettings();openAddWorker();">➕ కొత్త పనివారిని చేర్చండి (Add new worker)</button>
+    <button class="btn" style="width:100%;margin-top:10px;background:#fdf0ef;color:#c0392b;border:1px solid #f0c9c4;" onclick="closeSettings();openDeleteWorkers();">🗑️ పనివారిని తీసివేయండి (Delete workers)</button>
+  </div>
+</div>
+
+<!-- delete workers modal -->
+<div class="modal-bg" id="delWorkersModal">
+  <div class="modal" style="max-height:82vh;overflow-y:auto;">
+    <h3>🗑️ పనివారిని తీసివేయండి</h3>
+    <div style="font-size:.82rem;color:#666;margin-bottom:12px;">
+      పని మానేసిన వారిని ఇక్కడ తీసివేయండి — వారి కార్డ్ అన్ని ఫోన్‌ల నుండి పోతుంది.
+      పాత హిస్టరీ అలాగే ఉంటుంది. పొరపాటున తీసివేస్తే కింద నుండి తిరిగి తేవచ్చు.
+    </div>
+    <div id="delWorkersList"></div>
+    <button class="btn btn-secondary" style="width:100%;margin-top:8px;" onclick="closeDeleteWorkers()">మూసివేయి (Close)</button>
   </div>
 </div>
 
@@ -1439,9 +1460,20 @@ function renderWorkers(){
     const emoji = WORKER_EMOJI[w] || (customWorkers[w] && customWorkers[w].emoji) || '🧑';
     const role = roleOf(w);
     d.innerHTML = `<span class="emoji">${emoji}</span><span class="name">${displayName(w)}</span>${role?`<span style="font-size:.68rem;color:#a58a2a;">${role}</span>`:''}`;
-    d.onclick = ()=>chooseWorker(w);
+    if(window.homeDelMode){
+      d.classList.add('del-mode');
+      const x = document.createElement('button');
+      x.className = 'wc-del';
+      x.textContent = '🗑️ తీసివేయి';
+      x.onclick = (e)=>{ e.stopPropagation(); deleteWorker(w); };
+      d.appendChild(x);
+      d.onclick = ()=>deleteWorker(w);
+    } else {
+      d.onclick = ()=>chooseWorker(w);
+    }
     g.appendChild(d);
   });
+  if(window.homeDelMode) return;   // no "add" card while deleting
   const addBtn = document.createElement('div');
   addBtn.className = "worker-card";
   addBtn.style.cssText = "border-style:dashed;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#a58a2a;";
@@ -3030,8 +3062,8 @@ async function deleteCustomWorker(encodedKey){
   customWorkers = updated;
   localSet(CUSTOM_WORKERS_CACHE_KEY, updated);
   renderWorkers();
-  openNamesModal();
-  showToast('తీసివేయబడ్డారు ↺');
+  refreshWorkerModals();
+  showToast('తీసివేయబడ్డారు 🗑️');
 }
 
 // =====================================================================
@@ -3250,7 +3282,9 @@ function toggleHomeEdit(){
   homeEditMode = !homeEditMode;
   const b = document.getElementById('homeEditToggle');
   b.classList.toggle('on', homeEditMode);
-  b.textContent = homeEditMode ? '✓ మార్పులు పూర్తి (Done editing)' : '✏️ విభాగాలు మార్చు / తీసివేయి (Edit sections)';
+  b.textContent = homeEditMode ? '✓ మార్పులు పూర్తి (Done editing)' : '✏️ పనివారు & విభాగాలు మార్చు / తీసివేయి (Edit)';
+  window.homeDelMode = homeEditMode;
+  renderWorkers();
   renderHome();
 }
 function homeSectionHtml(s){
@@ -3396,7 +3430,16 @@ function pstSplitTitle(t){
 function pstTaskLines(task){
   return String(task||'').split(/\s+[•·|]\s+|\s*\|\s*/).map(x=>x.trim()).filter(Boolean);
 }
+// names of deleted (hidden) staff — their rows are left out of the chart
+function hiddenNameSet(){
+  const set = {};
+  Object.keys(hiddenWorkers()).forEach(w=>{ set[w] = true; set[displayName(w)] = true; });
+  return set;
+}
 function renderChartPoster(c){
+  const gone = hiddenNameSet();
+  c.bands.forEach(b=>{ b.rows = b.rows.filter(r=>!gone[String(r.name||'').trim()]); });
+  c.bands = c.bands.filter(b=>b.rows.length);
   let h = '<div class="pst">';
   if(!c.header.hidden){
     h += `<div class="pst-head"><span class="ic l">🧹</span><span class="ic r">✨</span>
@@ -3711,6 +3754,45 @@ function openRenameWorker(w){
   });
 }
 
+// ---------- delete workers ----------
+// Built-in staff are hidden (history kept, can be restored); staff the owner
+// added in the app are removed together with their duties.
+function deleteWorker(w){
+  if(customWorkers[w] && WORKERS.indexOf(w) === -1) return deleteCustomWorker(encodeURIComponent(w));
+  return setWorkerHidden(encodeURIComponent(w), true);
+}
+function refreshWorkerModals(){
+  if(document.getElementById('namesModal').classList.contains('active')) openNamesModal();
+  if(document.getElementById('delWorkersModal').classList.contains('active')) renderDeleteWorkers();
+}
+function renderDeleteWorkers(){
+  const box = document.getElementById('delWorkersList');
+  let html = allWorkers().map(w=>{
+    const emoji = WORKER_EMOJI[w] || (customWorkers[w] && customWorkers[w].emoji) || '🧑';
+    const role = roleOf(w);
+    return `<div class="dw-row">
+      <div style="font-size:1.5rem;">${emoji}</div>
+      <div class="dw-name">${escNote(displayName(w))}${role?` <span class="dw-role">· ${escNote(role)}</span>`:''}</div>
+      <button type="button" class="ctl del" onclick="deleteWorker(decodeURIComponent('${encodeURIComponent(w)}'))">🗑️ తీసివేయి</button>
+    </div>`;
+  }).join('') || '<div class="hist-empty">పనివారు లేరు</div>';
+  const hid = WORKERS.filter(w=>hiddenWorkers()[w]);
+  if(hid.length){
+    html += `<details class="hidden-list" style="margin:10px 0 4px;"><summary>↺ తీసివేసిన పనివారు (${hid.length}) — తిరిగి తేవాలంటే నొక్కండి</summary>
+      ${hid.map(w=>`<div style="display:flex;gap:8px;align-items:center;margin-top:10px;">
+        <div style="flex:1;font-size:.88rem;color:#888;text-decoration:line-through;">${WORKER_EMOJI[w]||''} ${escNote(displayName(w))}</div>
+        <button type="button" class="ctl" onclick="setWorkerHidden('${encodeURIComponent(w)}',false)">↺ తిరిగి తే</button>
+      </div>`).join('')}
+    </details>`;
+  }
+  box.innerHTML = html;
+}
+function openDeleteWorkers(){
+  renderDeleteWorkers();
+  document.getElementById('delWorkersModal').classList.add('active');
+}
+function closeDeleteWorkers(){ document.getElementById('delWorkersModal').classList.remove('active'); }
+
 // ---------- hide / restore built-in workers ----------
 async function setWorkerHidden(encodedKey, hide){
   const w = decodeURIComponent(encodedKey);
@@ -3719,7 +3801,7 @@ async function setWorkerHidden(encodedKey, hide){
   if(hide) hw[w] = true; else delete hw[w];
   if(!(await saveContent('hiddenWorkers', Object.keys(hw).length ? hw : null))) return;
   renderWorkers();
-  openNamesModal();
+  refreshWorkerModals();
   showToast(hide ? 'తీసివేయబడ్డారు 🗑️' : 'తిరిగి చేర్చబడ్డారు ✅');
 }
 
