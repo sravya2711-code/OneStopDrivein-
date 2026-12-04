@@ -706,6 +706,7 @@ body{overscroll-behavior-y:contain}
 
 <!-- SCREEN 6: checklist worker (Triveni / Laxman) -->
 <div class="screen" id="screen-checklist">
+  <button class="btn" id="clRenameBtn" style="display:none;width:100%;margin-bottom:12px;background:#eef3fb;color:#1c3363;border:1px solid #cdd6e6;" onclick="openRenameWorker(clWorker)">👤 పేరు మార్చండి (Change name)</button>
   <div class="note-bar" id="clNoteBar" style="display:flex;">📋 విధి పూర్తయ్యాక దానిపై నొక్కి తేదీ నమోదు చేయండి. వారం / నెల పనులకు తదుపరి తేదీ ఆటోమేటిక్‌గా చూపబడుతుంది.</div>
   <!-- timed daily schedule (same view as Maanasa / Krishnaveni), editable -->
   <div id="clSchedWrap" style="display:none;">
@@ -918,12 +919,19 @@ body{overscroll-behavior-y:contain}
 </div>
 
 <script>
-const WORKERS =["త్రివేణి","లక్ష్మణ్","కృష్ణవేణి","మానసా","వెంకటేష్","పొన్నయ్య","అశోక్","ఈశ్వర్","అంజలి"];
-const WORKER_EMOJI = {"త్రివేణి":"👩‍💼","లక్ష్మణ్":"👨‍🌾","కృష్ణవేణి":"🧑‍🔧","మానసా":"👩‍🍳","వెంకటేష్":"🧑‍💼","పొన్నయ్య":"🧑‍🦱","అశోక్":"👨‍🍳","ఈశ్వర్":"🧑‍🍳","అంజలి":"👩‍🍳"};
+// NOTE: these Telugu names are the fixed internal keys (Firebase paths, history).
+// "త్రివేణి" is kept as the key of the MANAGER card so all manager duties and
+// their history stay intact — the name shown on screen is set by the owner
+// (👤 పేరు మార్చండి on the manager screen, or ⚙️ → Edit worker names).
+const WORKERS =["త్రివేణి","లక్ష్మణ్","కృష్ణవేణి","రచన","అంజలి","ఈశ్వర్","వెంకటేష్","రాకేష్","కృష్ణ","మానసా","పొన్నయ్య","అశోక్"];
+const WORKER_EMOJI = {"త్రివేణి":"👩‍💼","లక్ష్మణ్":"👨‍🌾","కృష్ణవేణి":"🧑‍🔧","మానసా":"👩‍🍳","వెంకటేష్":"🧑‍💼","పొన్నయ్య":"🧑‍🦱","అశోక్":"👨‍🍳","ఈశ్వర్":"🧑‍🍳","అంజలి":"👩‍🍳","రాకేష్":"🧑","రచన":"👩","కృష్ణ":"🧔"};
 const WORKER_ROLE = {"త్రివేణి":"మేనేజర్"};
+// name shown when the owner has not set one — the manager card no longer shows
+// the previous manager's name
+const DEFAULT_DISPLAY = {"త్రివేణి":"మేనేజర్"};
 // These staff use the frequency-based checklist screen (daily / weekly / biweekly /
 // monthly / anytime) instead of the time-shift + Day-A/Day-B rotation schedule.
-const CHECKLIST_WORKERS = ["త్రివేణి","లక్ష్మణ్","అశోక్","ఈశ్వర్","అంజలి"];
+const CHECKLIST_WORKERS = ["త్రివేణి","లక్ష్మణ్","అశోక్","ఈశ్వర్"];
 // New workers added by the owner at runtime (stored in Firebase, key = worker
 // name). They always use the checklist screen, since that's the workflow that
 // supports freely adding/removing duties for them.
@@ -945,7 +953,11 @@ async function loadCustomWorkers(){
   }catch(e){}
   try{ renderWorkers(); }catch(e){}
 }
-function isChecklistWorker(w){ return CHECKLIST_WORKERS.indexOf(w) !== -1 || !!customWorkers[w]; }
+function isChecklistWorker(w){
+  if(CHECKLIST_WORKERS.indexOf(w) !== -1) return true;
+  if(WORKERS.indexOf(w) !== -1) return false;   // built-in shift staff always use their timed schedule
+  return !!customWorkers[w];
+}
 
 // ---- Editable worker display names ----------------------------------------
 // The original Telugu names above stay FIXED as internal keys (used for the
@@ -955,7 +967,9 @@ function isChecklistWorker(w){ return CHECKLIST_WORKERS.indexOf(w) !== -1 || !!c
 const NAMES_PATH = 'onestop-duty-worker-names';   // Firebase node: { originalKey: displayName }
 const NAMES_CACHE_KEY = 'duty-worker-names';
 let nameOverrides = {};
-function displayName(w){ return (nameOverrides && nameOverrides[w]) ? nameOverrides[w] : w; }
+function displayName(w){ return (nameOverrides && nameOverrides[w]) ? nameOverrides[w] : (DEFAULT_DISPLAY[w] || w); }
+// role tag, hidden when the name itself already says it (e.g. "మేనేజర్")
+function roleOf(w){ const r = WORKER_ROLE[w] || (customWorkers[w] && customWorkers[w].role) || ''; return (r && r !== displayName(w)) ? r : ''; }
 async function loadNameOverrides(){
   try{ const local = await localGet(NAMES_CACHE_KEY); if(local && typeof local==='object') nameOverrides = local; }catch(e){}
   try{
@@ -966,6 +980,11 @@ async function loadNameOverrides(){
 }
 
 const ICONS = [
+  ["సొంత వంట","🍳"],["వెండింగ్","☕"],["గ్లాసులు","🥤"],["కౌంటర్‌టాప్","✨"],["స్టవ్","🔥"],
+  ["ఫ్రిజ్","🧊"],["మాపింగ్","🧽"],["బాత్రూమ్","🚽"],["రూమ్స్","🛏️"],["పాత్రలు","🍽️"],
+  ["టేబుల్స్","🪑"],["సర్ది ఉంచడం","📦"],["భోజన విరామం","🍛"],["టాయిలెట్","🚽"],["టిఫిన్ సెంటర్","☕"],
+  ["కిచెన్ లోపల","🍳"],["టేబుల్స్","🪑"],["లంచ్ సెక్షన్","🍛"],["డిన్నర్ సెక్షన్","🍽️"],
+  ["ఫుడ్ కోర్ట్","🧹"],["మొక్కలకు","🪴"],["కేటాయించిన","📋"],
   ["బాత్రూమ్","🚽"],["వంటగది పాత్రల","🍽️"],["డైనింగ్ టేబుల్స్","🪑"],
   ["వాహనాల పార్కింగ్","🚗"],["తలుపులు","🚪"],["గది శుభ్రపరచడం","🛏️"],
   ["వెయిటర్","🧑‍🍳"],["సూపర్‌వైజర్","👔"],["బ్రేక్","☕"],["విశ్రాంతి","😌"]
@@ -976,26 +995,6 @@ function iconFor(task){
 }
 
 const SCHEDULE = {
-  "కృష్ణవేణి": {
-    1:[
-      ["6:00 AM - 11:30 AM","బాత్రూమ్ శుభ్రపరచడం"],
-      ["6:00 AM - 11:30 AM","వంటగది పాత్రల శుభ్రపరచడం"],
-      ["6:00 AM - 11:30 AM","గది శుభ్రపరచడం (రూమ్ క్లీనింగ్)"],
-      ["12:30 PM - 5:00 PM","వంటగది పాత్రల శుభ్రపరచడం"],
-      ["5:00 PM - 6:00 PM","విశ్రాంతి"],
-      ["6:00 PM - 7:00 PM","గది శుభ్రపరచడం (రూమ్ క్లీనింగ్)"],
-      ["7:00 PM - 9:00 PM","డైనింగ్ టేబుల్స్ & వంటగది పాత్రల శుభ్రపరచడం"]
-    ],
-    2:[
-      ["6:00 AM - 11:30 AM","బాత్రూమ్ శుభ్రపరచడం"],
-      ["6:00 AM - 11:30 AM","వంటగది పాత్రల శుభ్రపరచడం"],
-      ["6:00 AM - 11:30 AM","గది శుభ్రపరచడం (రూమ్ క్లీనింగ్)"],
-      ["12:30 PM - 5:00 PM","డైనింగ్ టేబుల్స్ శుభ్రపరచడం"],
-      ["5:00 PM - 6:00 PM","గది శుభ్రపరచడం (రూమ్ క్లీనింగ్)"],
-      ["6:00 PM - 7:00 PM","విశ్రాంతి"],
-      ["7:00 PM - 9:00 PM","డైనింగ్ టేబుల్స్ & వంటగది పాత్రల శుభ్రపరచడం"]
-    ]
-  },
   "మానసా": {
     1:[
       ["6:00 AM - 11:30 AM","బాత్రూమ్ శుభ్రపరచడం"],
@@ -1016,16 +1015,6 @@ const SCHEDULE = {
       ["7:00 PM - 9:00 PM","డైనింగ్ టేబుల్స్ & వంటగది పాత్రల శుభ్రపరచడం"]
     ]
   },
-  "వెంకటేష్": {
-    1:[
-      ["7:00 AM - 11:30 AM","డైనింగ్ టేబుల్స్ శుభ్రపరచడం"],
-      ["7:00 AM - 11:30 AM","వాహనాల పార్కింగ్ శుభ్రపరచడం"],
-      ["7:00 AM - 11:30 AM","గది శుభ్రపరచడం (రూమ్ క్లీనింగ్)"],
-      ["12:30 PM - 4:00 PM","వెయిటర్ డ్యూటీ"],
-      ["4:00 PM - 6:00 PM","బ్రేక్"],
-      ["6:00 PM - 11:00 PM","వెయిటర్ డ్యూటీ & లాడ్జ్ సూపర్‌వైజర్"]
-    ]
-  },
   "పొన్నయ్య": {
     1:[
       ["9:00 AM - 11:30 AM","రూమ్ క్లీనింగ్"],
@@ -1038,9 +1027,125 @@ const SCHEDULE = {
     ]
   }
 };
-// venkatesh & pachayya don't rotate — mirror day1 into day2
-SCHEDULE["వెంకటేష్"][2] = SCHEDULE["వెంకటేష్"][1];
+// pachayya doesn't rotate — mirror day1 into day2
 SCHEDULE["పొన్నయ్య"][2] = SCHEDULE["పొన్నయ్య"][1];
+
+// ===== New duty roster (STAFF_DUTIES sheet, Dec 2026) =====
+// shift group from the start time: before 12 → morning, before 5 PM →
+// afternoon, before 7 PM → evening, later → night
+function grp(rows){
+  const out = [];
+  rows.forEach(([t,task])=>{
+    const m = startMinutes(t);
+    const g = m===null ? 'morning' : m < 720 ? 'morning' : m < 1020 ? 'afternoon' : m < 1140 ? 'evening' : 'night';
+    (Array.isArray(task) ? task : [task]).forEach(x=> out.push([t, x, g]));
+  });
+  return out;
+}
+const T_TIFFIN  = "టిఫిన్ సెంటర్";
+const T_REST    = "విశ్రాంతి";
+const T_LUNCH   = "లంచ్ సెక్షన్";
+const T_DINNER  = "డిన్నర్ సెక్షన్";
+// Food court duties
+const T_FC = [
+  "ఫుడ్ కోర్ట్ – బాత్రూమ్ శుభ్రపరచడం",
+  "ఫుడ్ కోర్ట్ – రూమ్స్ శుభ్రపరచడం",
+  "ఫుడ్ కోర్ట్ – వంటగది పాత్రలు శుభ్రపరచడం"
+];
+// Tiffin centre duties — morning part, middle part, closing part
+const TC_ORG = "టిఫిన్ సెంటర్‌లో అన్నీ సక్రమంగా సర్ది ఉంచడం";
+const TC_AM = [
+  "టిఫిన్ సెంటర్ – టేబుల్స్ శుభ్రపరచడం (ఉదయం)",
+  "టిఫిన్ సెంటర్ – ఫ్లోర్ మాపింగ్ (ఉదయం)",
+  "టిఫిన్ సెంటర్ – పాత్రలు శుభ్రపరచడం",
+  "టిఫిన్ సెంటర్ – ఫ్రిజ్ శుభ్రపరచడం · చెడిపోయిన ఆహారం చెక్ చేసి పారేయాలి · సక్రమంగా సర్దాలి",
+  TC_ORG
+];
+const TC_MID = [
+  "టిఫిన్ సెంటర్ – పాత్రలు శుభ్రపరచడం",
+  TC_ORG
+];
+const TC_PM = [
+  "టిఫిన్ సెంటర్ – టేబుల్స్ శుభ్రపరచడం (సాయంత్రం)",
+  "టిఫిన్ సెంటర్ – ఫ్లోర్ మాపింగ్ (సాయంత్రం)",
+  "టిఫిన్ సెంటర్ – పాత్రలు శుభ్రపరచడం",
+  "కిచెన్ స్టవ్ శుభ్రపరచడం (టిఫిన్ సెంటర్ మూసే ముందు)",
+  TC_ORG
+];
+// Eshwar's own tiffin-centre counter duties
+const EW_MACHINES = "టీ & కాఫీ వెండింగ్ మెషిన్లు శుభ్రపరచడం";
+const EW_GLASSES  = "మాక్‌టెయిల్, టీ & కాఫీ గ్లాసులు శుభ్రంగా, సక్రమంగా సర్ది ఉంచడం";
+const EW_COUNTER  = "కౌంటర్‌టాప్ ఎప్పుడూ శుభ్రంగా, సక్రమంగా ఉంచడం";
+const T_LBREAK  = "భోజన విరామం (లంచ్ బ్రేక్)";
+const T_TABLES  = "లంచ్ సెక్షన్ – టేబుల్స్ శుభ్రపరచడం";
+const T_KITCHEN = "లంచ్ సెక్షన్ – కిచెన్ లోపల (వంటగది పాత్రలు శుభ్రపరచడం)";
+// rule: whoever is on kitchen vessels that day washes the bathroom in the evening
+const T_TOILETS = "సాయంత్రం బాత్రూమ్ శుభ్రపరచడం (ఈరోజు వంటగది పాత్రల డ్యూటీ ఉన్నవారు)";
+const cookBreak = back => "విశ్రాంతి – సొంత వంట & భోజనం ("+back+" లోపు తిరిగి రావాలి)";
+
+SCHEDULE["వెంకటేష్"] = {1:grp([
+  ["5:30 AM - 11:00 AM",TC_AM],
+  ["11:00 AM - 12:30 PM",T_REST],
+  ["12:30 PM - 4:30 PM",T_LUNCH],
+  ["4:30 PM - 7:00 PM",TC_PM],
+  ["7:00 PM - 9:00 PM",T_REST],
+  ["9:00 PM - 11:00 PM",T_DINNER]
+])};
+SCHEDULE["రాకేష్"] = {1:grp([
+  ["7:00 AM - 11:00 AM",T_FC],
+  ["11:00 AM - 12:30 PM",T_REST],
+  ["12:30 PM - 5:00 PM",T_LUNCH],
+  ["5:00 PM - 7:00 PM",T_REST],
+  ["7:00 PM - 11:00 PM",T_DINNER]
+])};
+// the sheet gives Krishna's timings only — duty names can be filled in with ✏️
+SCHEDULE["కృష్ణ"] = {1:grp([
+  ["7:00 AM - 10:30 AM","కేటాయించిన విధులు"],
+  ["10:30 AM - 12:30 PM",T_REST],
+  ["12:30 PM - 4:30 PM","కేటాయించిన విధులు"],
+  ["4:30 PM - 5:30 PM",T_REST],
+  ["5:30 PM - 10:30 PM","కేటాయించిన విధులు"]
+])};
+["వెంకటేష్","రాకేష్","కృష్ణ"].forEach(w=>{ SCHEDULE[w][2] = SCHEDULE[w][1]; });
+
+// ---- 3-day rotation: Krishnaveni, Rachana & Anjali (Day-1 / Day-2 / Day-3) ----
+const ROT_CLEAN_6 = [   // 6 AM start · lunch tables · dinner till 9 PM
+  ["6:00 AM - 1:00 PM",T_FC],
+  ["9:30 AM - 10:15 AM",cookBreak("10:15")],
+  ["1:00 PM - 1:30 PM",T_LBREAK],
+  ["1:30 PM - 5:00 PM",T_TABLES],
+  ["5:00 PM - 6:00 PM",T_REST],
+  ["6:00 PM - 9:00 PM",T_DINNER]
+];
+const ROT_TIFFIN = [    // tiffin centre 5:30 AM – 8 PM
+  ["5:30 AM - 10:00 AM",TC_AM],
+  ["10:00 AM - 10:45 AM",cookBreak("10:45")],
+  ["10:45 AM - 1:00 PM",TC_MID],
+  ["1:00 PM - 2:00 PM",T_REST],
+  ["2:00 PM - 8:00 PM",TC_PM]
+];
+const ROT_CLEAN_7 = [   // 7 AM start · kitchen · toilets · dinner till 10:30 PM
+  ["7:00 AM - 1:00 PM",T_FC],
+  ["9:30 AM - 10:15 AM",cookBreak("10:15")],
+  ["1:00 PM - 1:30 PM",T_LBREAK],
+  ["1:30 PM - 4:30 PM",T_KITCHEN],
+  ["4:30 PM - 5:00 PM",T_TOILETS],
+  ["5:00 PM - 7:00 PM",T_REST],
+  ["7:00 PM - 10:30 PM",T_DINNER]
+];
+// Rachana's Day-1 timings in the sheet differ slightly from the 7 AM pattern
+const ROT_RACHANA_D1 = [
+  ["7:00 AM - 12:30 PM",T_FC],
+  ["10:15 AM - 10:45 AM",cookBreak("10:45")],
+  ["12:30 PM - 1:00 PM",T_LBREAK],
+  ["1:00 PM - 6:00 PM",T_KITCHEN],
+  ["4:30 PM - 5:00 PM",T_TOILETS],
+  ["6:00 PM - 7:00 PM",T_REST],
+  ["7:00 PM - 10:30 PM",T_DINNER]
+];
+SCHEDULE["కృష్ణవేణి"] = {1:grp(ROT_CLEAN_6),    2:grp(ROT_TIFFIN),  3:grp(ROT_CLEAN_7)};
+SCHEDULE["రచన"]      = {1:grp(ROT_RACHANA_D1), 2:grp(ROT_CLEAN_6), 3:grp(ROT_TIFFIN)};
+SCHEDULE["అంజలి"]     = {1:grp(ROT_TIFFIN),     2:grp(ROT_CLEAN_7), 3:grp(ROT_CLEAN_6)};
 
 // ---- timed daily schedules for the checklist staff ----
 // Shown at the top of their screen (same look as Maanasa / Krishnaveni), with
@@ -1056,31 +1161,29 @@ SCHEDULE["త్రివేణి"] = {1:[
   ["12:30 PM - 1:00 PM","టిఫిన్స్ సెక్షన్ (పర్యవేక్షణ)","afternoon"],
   ["1:00 PM - 6:30 PM","డైనింగ్ సెక్షన్ బాధ్యతలు","afternoon"]
 ]};
-SCHEDULE["లక్ష్మణ్"] = {1:[
-  ["5:30 AM","కృష్ణా వాటర్ తీసుకోవాలి","morning"],
-  ["6:00 AM - 8:00 AM","బ్లోవర్ పని పూర్తి చేయాలి","morning"],
-  ["6:30 AM","క్లోరిన్ నిర్వహణ","morning"],
-  ["8:00 AM లోపు","లాన్‌కు వాటరింగ్","morning"],
-  ["9:00 AM","ప్రాంగణం శుభ్రపరచడం & చెత్త సేకరణ","morning"],
-  ["సాయంత్రం","చెట్లకు నీళ్లు పెట్టి, డ్రిప్‌లు చెక్ చేయాలి","evening"]
-]};
+SCHEDULE["లక్ష్మణ్"] = {1:grp([
+  ["7:30 AM - 10:00 AM",T_TIFFIN],
+  ["10:00 AM - 11:30 AM",T_REST],
+  ["11:30 AM - 1:00 PM",T_TIFFIN],
+  ["1:00 PM - 5:00 PM",T_LUNCH],
+  ["5:00 PM - 7:00 PM","గార్డెన్ ఏరియా & మొక్కలకు నీళ్లు పెట్టడం"],
+  ["7:30 PM - 9:30 PM",T_TIFFIN]
+])};
 SCHEDULE["అశోక్"] = {1:ASHOK_SCHEDULE.map(r=>r.slice())};
-SCHEDULE["ఈశ్వర్"] = {1:ASHOK_SCHEDULE.map(r=>r.slice())};
-SCHEDULE["అంజలి"] = {1:[
-  ["5:30 AM - 12:30 PM","టిఫిన్ సెంటర్","morning"],
-  ["10:30 AM - 11:15 AM","టిఫిన్ బ్రేక్ – వంట & భోజనం (11:15 లోపు తిరిగి రావాలి)","morning"],
-  ["12:30 PM - 2:00 PM","బ్రేక్ (రాత్రి భోజనం వంట ఈ సమయంలోనే)","afternoon"],
-  ["2:00 PM - 7:30 PM","టిఫిన్ సెంటర్","evening"]
-]};
-["త్రివేణి","లక్ష్మణ్","అశోక్","ఈశ్వర్","అంజలి"].forEach(w=>{ SCHEDULE[w][2] = SCHEDULE[w][1]; });
+SCHEDULE["ఈశ్వర్"] = {1:grp([
+  ["5:30 AM - 11:30 AM",[EW_MACHINES, EW_GLASSES, EW_COUNTER].concat(TC_AM)],
+  ["11:30 AM - 1:00 PM",T_REST],
+  ["1:00 PM - 7:30 PM",[EW_GLASSES, EW_COUNTER].concat(TC_PM)]
+])};
+["త్రివేణి","లక్ష్మణ్","అశోక్","ఈశ్వర్"].forEach(w=>{ SCHEDULE[w][2] = SCHEDULE[w][1]; });
 
 // ---- breakfast break (cook + eat, 45 min each) — same fixed order every day:
 // Maanasa 9:00–9:45, Krishnaveni 9:45–10:30, Anjali 10:30–11:15. Appended at the end so existing per-row edits keep their index.
 (function(){
   const first  = ["9:00 AM - 9:45 AM","టిఫిన్ బ్రేక్ – వంట & భోజనం (9:45 లోపు తిరిగి రావాలి)","morning"];
   const second = ["9:45 AM - 10:30 AM","టిఫిన్ బ్రేక్ – వంట & భోజనం (10:30 లోపు తిరిగి రావాలి)","morning"];
-  SCHEDULE["కృష్ణవేణి"][1].push(second.slice()); SCHEDULE["మానసా"][1].push(first.slice());
-  SCHEDULE["కృష్ణవేణి"][2].push(second.slice()); SCHEDULE["మానసా"][2].push(first.slice());
+  SCHEDULE["మానసా"][1].push(first.slice());
+  SCHEDULE["మానసా"][2].push(first.slice());
 })();
 
 function shiftOf(time){
@@ -1334,7 +1437,7 @@ function renderWorkers(){
     const d = document.createElement('div');
     d.className = "worker-card";
     const emoji = WORKER_EMOJI[w] || (customWorkers[w] && customWorkers[w].emoji) || '🧑';
-    const role = WORKER_ROLE[w] || (customWorkers[w] && customWorkers[w].role) || '';
+    const role = roleOf(w);
     d.innerHTML = `<span class="emoji">${emoji}</span><span class="name">${displayName(w)}</span>${role?`<span style="font-size:.68rem;color:#a58a2a;">${role}</span>`:''}`;
     d.onclick = ()=>chooseWorker(w);
     g.appendChild(d);
@@ -1361,24 +1464,36 @@ function hasRotation(w){
 }
 // Which schedule set applies today, worked out automatically from the calendar
 // so nobody has to remember or guess "was I on Day 1 or Day 2?".
-function autoDetectDay(){
+function rotCount(w){ return (SCHEDULE[w] && SCHEDULE[w][3]) ? 3 : 2; }
+// 3-day rotation counts from a fixed start day (5 Dec 2026 = Day-1), so the
+// cycle never breaks at the turn of the year
+const ROT3_START = new Date(2026, 11, 5);
+function autoDetectDay(w){
   const d = new Date();
+  if(w && rotCount(w) === 3){
+    const today = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const n = Math.round((today - ROT3_START)/86400000);
+    return ((n % 3) + 3) % 3 + 1;
+  }
   const start = new Date(d.getFullYear(),0,0);
   const dayOfYear = Math.floor((d - start)/86400000);
   return (dayOfYear % 2 === 0) ? 2 : 1;
 }
-const ROTATION_LABEL = {1:"క్రమం A", 2:"క్రమం B"};
+const ROTATION_LABEL = {1:"రోజు-1", 2:"రోజు-2", 3:"రోజు-3"};
 
 // short instructional reminders shown at the top of a worker's checklist
 const WORKER_NOTES = {
-  "త్రివేణి": "⏰ డ్యూటీ సమయాలు: ఉదయం 7:30–11:00 టిఫిన్స్ సెక్షన్ · 11:00–12:30 విశ్రాంతి · 12:30–1:00 టిఫిన్స్ సెక్షన్ (పర్యవేక్షణ) · 1:00–6:30 PM డైనింగ్ సెక్షన్ బాధ్యతలు. 📦 ఖాళీ సమయాల్లో: ఇన్వెంటరీ చెకింగ్, స్టాక్ బ్యాలెన్స్, కొనుగోలు జాబితా, అకౌంట్స్ & సిబ్బంది పర్యవేక్షణ చూసుకోవాలి. త్రివేణి తనకు అప్పగించిన అన్ని పనులను సమయానికి, బాధ్యతగా పూర్తి చేయాలి.",
-  "లక్ష్మణ్": "⏰ ఉదయం 5:30 నుంచి డ్యూటీ · ఉదయం పనులన్నీ (కృష్ణా వాటర్, బ్లోవర్, లాన్ వాటరింగ్) 8:00 గంటలలోపు తప్పనిసరిగా పూర్తి చేయాలి · సాయంత్రం ప్రతిరోజూ చెట్లకు నీళ్లు పెట్టి, డ్రిప్‌లు చెక్ చేయాలి. ⚠️ ఆదివారం – తప్పనిసరి: వారానికి సంబంధించిన పనులన్నీ ఆదివారం తప్పనిసరిగా పూర్తి చేయాలి. పని చేయకపోతే డబుల్ పెనాల్టీ / పనిష్మెంట్ వర్తిస్తుంది — ఆ రోజు జీతం కట్ చేయబడుతుంది.",
-  "కృష్ణవేణి": "📝 గమనిక: మధ్యాహ్నం వంటగది పాత్రలు ఎవరు శుభ్రం చేస్తారో, వారే సాయంత్రం బాత్రూమ్‌లు కూడా శుభ్రం చేయాలి.",
+  "త్రివేణి": "⏰ డ్యూటీ సమయాలు: ఉదయం 7:30–11:00 టిఫిన్స్ సెక్షన్ · 11:00–12:30 విశ్రాంతి · 12:30–1:00 టిఫిన్స్ సెక్షన్ (పర్యవేక్షణ) · 1:00–6:30 PM డైనింగ్ సెక్షన్ బాధ్యతలు. 📦 ఖాళీ సమయాల్లో: ఇన్వెంటరీ చెకింగ్, స్టాక్ బ్యాలెన్స్, కొనుగోలు జాబితా, అకౌంట్స్ & సిబ్బంది పర్యవేక్షణ చూసుకోవాలి. మేనేజర్ తనకు అప్పగించిన అన్ని పనులను సమయానికి, బాధ్యతగా పూర్తి చేయాలి.",
+  "లక్ష్మణ్": "⏰ డ్యూటీ సమయాలు: 7:30–10:00 AM టిఫిన్ సెంటర్ · 10:00–11:30 విశ్రాంతి · 11:30 AM–1:00 PM టిఫిన్ సెంటర్ · 1:00–5:00 PM లంచ్ సెక్షన్ · 5:00–7:00 PM గార్డెన్ ఏరియా & మొక్కలకు నీళ్లు · 7:30–9:30 PM టిఫిన్ సెంటర్. ⚠️ ఆదివారం – తప్పనిసరి: వారానికి సంబంధించిన పనులన్నీ ఆదివారం తప్పనిసరిగా పూర్తి చేయాలి. పని చేయకపోతే డబుల్ పెనాల్టీ / పనిష్మెంట్ వర్తిస్తుంది — ఆ రోజు జీతం కట్ చేయబడుతుంది.",
+  "కృష్ణవేణి": "🔁 3 రోజుల క్రమం (కృష్ణవేణి · రచన · అంజలి) — ఈరోజు ఏ రోజో పైన ఆటోమేటిక్‌గా చూపబడుతుంది. 🧹 ఫుడ్ కోర్ట్: బాత్రూమ్, రూమ్స్, వంటగది పాత్రలు శుభ్రపరచడం. ⚠️ **ఈరోజు వంటగది పాత్రల డ్యూటీ ఉన్నవారే సాయంత్రం బాత్రూమ్ కూడా శుభ్రం చేయాలి.** ☕ టిఫిన్ సెంటర్ రోజున: టేబుల్స్ & ఫ్లోర్ మాపింగ్ ఉదయం, సాయంత్రం రెండుసార్లు · పాత్రలు · ఫ్రిజ్ శుభ్రం & చెడిపోయిన ఆహారం పారేయాలి · మూసే ముందు స్టవ్ శుభ్రం. 🍳 సొంత వంట విరామం సమయానికి తిరిగి రావాలి.",
+  "రచన": "🔁 3 రోజుల క్రమం (కృష్ణవేణి · రచన · అంజలి) — ఈరోజు ఏ రోజో పైన ఆటోమేటిక్‌గా చూపబడుతుంది. 🧹 ఫుడ్ కోర్ట్: బాత్రూమ్, రూమ్స్, వంటగది పాత్రలు శుభ్రపరచడం. ⚠️ **ఈరోజు వంటగది పాత్రల డ్యూటీ ఉన్నవారే సాయంత్రం బాత్రూమ్ కూడా శుభ్రం చేయాలి.** ☕ టిఫిన్ సెంటర్ రోజున: టేబుల్స్ & ఫ్లోర్ మాపింగ్ ఉదయం, సాయంత్రం రెండుసార్లు · పాత్రలు · ఫ్రిజ్ శుభ్రం & చెడిపోయిన ఆహారం పారేయాలి · మూసే ముందు స్టవ్ శుభ్రం. 🍳 సొంత వంట విరామం సమయానికి తిరిగి రావాలి.",
+  "అంజలి": "🔁 3 రోజుల క్రమం (కృష్ణవేణి · రచన · అంజలి) — ఈరోజు ఏ రోజో పైన ఆటోమేటిక్‌గా చూపబడుతుంది. 🧹 ఫుడ్ కోర్ట్: బాత్రూమ్, రూమ్స్, వంటగది పాత్రలు శుభ్రపరచడం. ⚠️ **ఈరోజు వంటగది పాత్రల డ్యూటీ ఉన్నవారే సాయంత్రం బాత్రూమ్ కూడా శుభ్రం చేయాలి.** ☕ టిఫిన్ సెంటర్ రోజున: టేబుల్స్ & ఫ్లోర్ మాపింగ్ ఉదయం, సాయంత్రం రెండుసార్లు · పాత్రలు · ఫ్రిజ్ శుభ్రం & చెడిపోయిన ఆహారం పారేయాలి · మూసే ముందు స్టవ్ శుభ్రం. 🍳 సొంత వంట విరామం సమయానికి తిరిగి రావాలి.",
   "మానసా": "📝 గమనిక: మధ్యాహ్నం వంటగది పాత్రలు ఎవరు శుభ్రం చేస్తారో, వారే సాయంత్రం బాత్రూమ్‌లు కూడా శుభ్రం చేయాలి.",
-  "వెంకటేష్": "📝 గమనిక: ఉదయం డైనింగ్ టేబుల్స్ నేలను ఫినాయిల్‌తో తుడవాలి (మాప్ చేయాలి).",
+  "వెంకటేష్": "⏰ డ్యూటీ సమయాలు: 5:30–11:00 AM టిఫిన్ సెంటర్ · 11:00–12:30 విశ్రాంతి · 12:30–4:30 PM లంచ్ సెక్షన్ · 4:30–7:00 PM టిఫిన్ సెంటర్ · 7:00–9:00 PM విశ్రాంతి · 9:00–11:00 PM డిన్నర్ సెక్షన్.",
+  "రాకేష్": "⏰ డ్యూటీ సమయాలు: 7:00–11:00 AM ఫుడ్ కోర్ట్ (బాత్రూమ్, రూమ్స్, వంటగది పాత్రలు) · 11:00–12:30 విశ్రాంతి · 12:30–5:00 PM లంచ్ సెక్షన్ · 5:00–7:00 PM విశ్రాంతి · 7:00–11:00 PM డిన్నర్ సెక్షన్.",
+  "కృష్ణ": "⏰ డ్యూటీ సమయాలు: 7:00–10:30 AM · 10:30–12:30 విశ్రాంతి · 12:30–4:30 PM · 4:30–5:30 PM విశ్రాంతి · 5:30–10:30 PM.",
   "అశోక్": "⏰ డ్యూటీ సమయాలు: ఉదయం 5:30 – మధ్యాహ్నం 12:30 కేటాయించిన సెక్షన్‌లో విధులు · మధ్యాహ్నం 12:30–2:00 విశ్రాంతి · మధ్యాహ్నం 2:00 – రాత్రి 8:00 క్లోజింగ్ వరకు విధులు. 🧹 అదనపు బాధ్యతలు: ఖాళీ సమయాల్లో సెక్షన్ క్లీనింగ్ చూసుకోవాలి · రెస్టారెంట్‌లో కేటాయించిన ఇతర పనులను బాధ్యతగా నిర్వహించాలి · క్లోజింగ్ సమయంలో సెక్షన్ మొత్తం శుభ్రంగా ఉండేలా చూసుకోవాలి. అశోక్ తనకు అప్పగించిన అన్ని పనులను సమయానికి, బాధ్యతగా పూర్తి చేయాలి.",
-  "ఈశ్వర్": "⏰ డ్యూటీ సమయాలు: ఉదయం 5:30 – మధ్యాహ్నం 12:30 కేటాయించిన సెక్షన్‌లో విధులు · మధ్యాహ్నం 12:30–2:00 విశ్రాంతి · మధ్యాహ్నం 2:00 – రాత్రి 8:00 క్లోజింగ్ వరకు విధులు. 🧹 అదనపు బాధ్యతలు: ఖాళీ సమయాల్లో సెక్షన్ క్లీనింగ్ చూసుకోవాలి · రెస్టారెంట్‌లో కేటాయించిన ఇతర పనులను బాధ్యతగా నిర్వహించాలి · క్లోజింగ్ సమయంలో సెక్షన్ మొత్తం శుభ్రంగా ఉండేలా చూసుకోవాలి. ఈశ్వర్ తనకు అప్పగించిన అన్ని పనులను సమయానికి, బాధ్యతగా పూర్తి చేయాలి.",
-  "అంజలి": "⏰ డ్యూటీ సమయాలు: ఉదయం 5:30–12:30 టిఫిన్ సెంటర్ (10:30–11:15 టిఫిన్ బ్రేక్) · 12:30–2:00 బ్రేక్ (రాత్రి భోజనం వంట ఈ సమయంలోనే) · మధ్యాహ్నం 2:00 – సాయంత్రం 7:30 టిఫిన్ సెంటర్."
+  "ఈశ్వర్": "⏰ డ్యూటీ సమయాలు: 5:30–11:30 AM టిఫిన్ సెంటర్ · 11:30 AM–1:00 PM విశ్రాంతి · 1:00–7:30 PM టిఫిన్ సెంటర్. ☕ **ప్రత్యేక విధులు:** టీ & కాఫీ వెండింగ్ మెషిన్లు శుభ్రం చేయాలి · మాక్‌టెయిల్, టీ & కాఫీ గ్లాసులు శుభ్రంగా, సక్రమంగా ఉంచాలి · కౌంటర్‌టాప్ ఎప్పుడూ శుభ్రంగా ఉంచాలి."
 };
 
 function chooseWorker(w){
@@ -1388,12 +1503,12 @@ function chooseWorker(w){
   document.getElementById('backBtn').style.display='block';
   document.getElementById('footerBar').style.display='none';
   if(isChecklistWorker(w)){ openChecklistView(w); return; }
-  const auto = autoDetectDay();
+  const auto = autoDetectDay(w);
   chooseDay(auto);
 }
 
 function switchRotation(){
-  const other = state.day === 1 ? 2 : 1;
+  const other = (state.day % rotCount(state.worker)) + 1;
   chooseDay(other, true);
 }
 
@@ -1402,7 +1517,8 @@ function switchRotation(){
 // lives under the checklist node, which staff are already allowed to write to by the database rules
 const SHIFT_EDIT_PATH = CHECKLIST_PATH+'/shift-edits';
 let shiftEdits = {};
-function shiftSetKey(w, d){ return hasRotation(w) ? d : 1; }   // no rotation → one shared list
+const SCHED_VER = {"కృష్ణవేణి":3,"అంజలి":3,"రచన":3,"లక్ష్మణ్":4,"ఈశ్వర్":3,"వెంకటేష్":3,"రాకేష్":3};
+function shiftSetKey(w, d){ const k = hasRotation(w) ? d : 1; return SCHED_VER[w] ? ('v'+SCHED_VER[w]+'-'+k) : k; }   // no rotation → one shared list
 function shiftEditPath(w, d, oi){ return SHIFT_EDIT_PATH+'/'+encodeURIComponent(w)+'/'+shiftSetKey(w,d)+(oi===undefined?'':('/'+oi)); }
 function shiftLocalKey(w, d){ return 'shift-edits-'+w+'-'+shiftSetKey(w,d); }
 function buildShiftTasks(w, d, edits){
@@ -1763,7 +1879,7 @@ async function renderOwnerView(){
     const pct = total ? Math.round(done/total*100) : 0;
     return `<div class="progress-wrap" style="flex-direction:column;align-items:stretch;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-        <div style="font-weight:700;color:var(--navy);">${WORKER_EMOJI[w]||''} ${displayName(w)} <span style="font-weight:400;font-size:.8rem;color:#777;">\u00b7 ${ROTATION_LABEL[rec.day]||('రోజు '+rec.day)}</span></div>
+        <div style="font-weight:700;color:var(--navy);">${WORKER_EMOJI[w]||''} ${displayName(w)}${hasRotation(w)?` <span style="font-weight:400;font-size:.8rem;color:#777;">\u00b7 ${ROTATION_LABEL[rec.day]||('రోజు '+rec.day)}</span>`:''}</div>
         <div style="font-weight:700;color:var(--navy);">${done}/${total}</div>
       </div>
       <div class="progress-bar"><div class="progress-fill" style="width:${pct}%;"></div></div>
@@ -1952,8 +2068,10 @@ let clNoteCache = {};     // taskId -> {text,at,by}
 function openChecklistView(w){
   stopAllPolling();
   clWorker = w;
-  const role = WORKER_ROLE[w] ? ' ('+WORKER_ROLE[w]+')' : '';
+  const role = roleOf(w) ? ' ('+roleOf(w)+')' : '';
   document.getElementById('topTitle').textContent = '📋 '+displayName(w)+role+' విధులు';
+  const rb = document.getElementById('clRenameBtn');
+  if(rb){ rb.style.display = WORKER_ROLE[w] ? 'block' : 'none'; }
   document.getElementById('topSub').textContent = 'విధి పూర్తయ్యాక నొక్కి తేదీ నమోదు చేయండి';
   document.getElementById('backBtn').style.display = 'block';
   document.getElementById('footerBar').style.display = 'none';
@@ -2950,76 +3068,84 @@ const DEFAULT_HOME = {sections:[
 ]};
 
 const DEFAULT_CHART = {
-  version: 4,   // bump when the default chart changes, so an older saved copy is replaced
+  version: 6,   // bump when the default chart changes, so an older saved copy is replaced
   header:{
     title:'🧹 హోటల్ సిబ్బంది పనుల షెడ్యూల్ చార్ట్ ✨',
     sub:'శుభ్రత మా లక్ష్యం • శుభ్రత ఆరోగ్యం • శుభ్రమైన పరిసరాలు – మెరుగైన సేవ!',
-    badge:'🆕 నవీకరించబడింది — టిఫిన్ బ్రేక్ ప్రతిరోజూ ఒకే క్రమం · అంజలి బ్రేక్ 12:30–2:00'
+    badge:'🆕 కొత్త డ్యూటీలు — రాకేష్, రచన, కృష్ణ చేరారు · కృష్ణవేణి, రచన, అంజలి 3 రోజుల క్రమం'
   },
   bands:[
     {title:'🌅 ఉదయం షెడ్యూల్ (5:30 AM – 11:30 AM)', color:'#1c6b3c', rows:[
-      {name:'అంజలి', tag:'NEW', time:'5:30 AM–12:30 PM', task:'☕ టిఫిన్ సెంటర్ డ్యూటీ · 🍳 10:30–11:15 టిఫిన్ బ్రేక్ (45 ని.)'},
-      {name:'అశోక్', tag:'', time:'5:30 AM–12:30 PM', task:'🍵 కేటాయించిన సెక్షన్‌లో విధులు (టీ, కాఫీ, హాట్ వాటర్, బయట టేబుల్స్)'},
-      {name:'ఈశ్వర్', tag:'NEW', time:'5:30 AM–12:30 PM', task:'🍵 అశోక్ లాగే — కేటాయించిన సెక్షన్‌లో విధులు (టీ, కాఫీ, హాట్ వాటర్, బయట టేబుల్స్)'},
-      {name:'వెంకటేష్', tag:'', time:'5:30–11:00 AM', task:'☕ టిఫిన్ సెంటర్ డ్యూటీ'},
-      {name:'పొన్నయ్య', tag:'', time:'8:00–11:30 AM', task:'🚪మెయిన్ డోర్ • 🧊కూల్‌డ్రింక్స్ ఫ్రిజ్ • 🧊కిచెన్ ఫ్రిజ్ (ఇన్&అవుట్) • 🛏️గది క్లీనింగ్ • 🪑డైనింగ్ టేబుల్స్ • 🪟కిటికీలు • 🍳కిచెన్ శుభ్రం'},
-      {name:'కృష్ణవేణి', tag:'మార్పు', time:'6:00–11:30 AM', task:'🚽బాత్రూమ్ • 🍽️వంటగది పాత్రలు · 🍳 టిఫిన్ బ్రేక్: ప్రతిరోజూ 9:45–10:30'},
-      {name:'మానసా', tag:'మార్పు', time:'6:00–11:30 AM', task:'🚽బాత్రూమ్ • 🍽️వంటగది పాత్రలు · 🍳 టిఫిన్ బ్రేక్: ప్రతిరోజూ 9:00–9:45'}
-    ], foot:'⛔ 7:30–9:00 AM టిఫిన్ రద్దీ — ఎవరూ బ్రేక్‌కు వెళ్లకూడదు. ఒక్కొక్కరికి 45 నిమిషాల టిఫిన్ బ్రేక్. ప్రతిరోజూ ఒకే క్రమం: 1️⃣ మానసా 9:00–9:45 → 2️⃣ కృష్ణవేణి 9:45–10:30 → 3️⃣ అంజలి 10:30–11:15. కృష్ణవేణి & మానసా ఒకేసారి బ్రేక్‌కు వెళ్లకూడదు.'},
-    {title:'☀️ మధ్యాహ్నం షెడ్యూల్ (11:00 AM – 5:00 PM)', color:'#b3261e', rows:[
-      {name:'అంజలి', tag:'NEW', time:'12:30–2:00 PM బ్రేక్', task:'🍛 మధ్యాహ్నం & రాత్రి భోజనం ఈ బ్రేక్‌లోనే వండుకోవాలి · 2:00 PM నుండి ☕ టిఫిన్ సెంటర్ (కొనసాగుతుంది →)'},
-      {name:'అశోక్', tag:'', time:'12:30–2:00 PM విశ్రాంతి', task:'2:00 PM నుండి సెక్షన్ విధులు (కొనసాగుతుంది →)'},
-      {name:'ఈశ్వర్', tag:'NEW', time:'12:30–2:00 PM విశ్రాంతి', task:'2:00 PM నుండి సెక్షన్ విధులు (కొనసాగుతుంది →)'},
-      {name:'వెంకటేష్', tag:'', time:'11:00 AM–1:00 PM విశ్రాంతి', task:'1:00–5:00 PM 🍜 హోటల్ & టిఫిన్ సెంటర్ స్నాక్స్ డ్యూటీ (కొనసాగుతుంది →)'},
-      {name:'పొన్నయ్య', tag:'', time:'12:30–5:00 PM', task:'🍽️వెయిటర్ డ్యూటీ'},
-      {name:'కృష్ణవేణి', tag:'మార్పు', time:'11:30–12:30 బ్రేక్ · 12:30–5:00 PM', task:'🍛 బ్రేక్‌లో భోజనం (ఉదయం వండలేకపోతే ఇప్పుడే వండుకోవాలి) · రోజు1: 🍽️వంటగది పాత్రలు | రోజు2: 🪑డైనింగ్ టేబుల్స్'},
-      {name:'మానసా', tag:'మార్పు', time:'11:30–12:30 బ్రేక్ · 12:30–5:00 PM', task:'🍛 బ్రేక్‌లో భోజనం (ఉదయం వండలేకపోతే ఇప్పుడే వండుకోవాలి) · రోజు1: 🪑డైనింగ్ టేబుల్స్ | రోజు2: 🍽️వంటగది పాత్రలు'}
-    ], foot:'🔁 రోజు1 / రోజు2 ప్రతిరోజూ మారుతూ కొనసాగించండి.'},
+      {name:'ఈశ్వర్', tag:'మార్పు', time:'5:30–11:30 AM', task:'☕ టిఫిన్ సెంటర్'},
+      {name:'వెంకటేష్', tag:'మార్పు', time:'5:30–11:00 AM', task:'☕ టిఫిన్ సెంటర్ · 😌 11:00–12:30 విశ్రాంతి'},
+      {name:'లక్ష్మణ్', tag:'మార్పు', time:'7:30–11:30 AM', task:'☕ 7:30–10:00 టిఫిన్ సెంటర్ · 😌 10:00–11:30 విశ్రాంతి'},
+      {name:'రాకేష్', tag:'NEW', time:'7:00–11:00 AM', task:'🧹 ఫుడ్ కోర్ట్ శుభ్రత పనులు · 😌 11:00–12:30 విశ్రాంతి'},
+      {name:'కృష్ణ', tag:'NEW', time:'7:00–10:30 AM', task:'📋 కేటాయించిన విధులు · 😌 10:30–12:30 విశ్రాంతి'},
+      {name:'కృష్ణవేణి', tag:'మార్పు', time:'3 రోజుల క్రమం', task:'రోజు1: 6:00–1:00 🧹 ఫుడ్ కోర్ట్ శుభ్రత | రోజు2: 5:30–1:00 ☕ టిఫిన్ సెంటర్ | రోజు3: 7:00–1:00 🧹 ఫుడ్ కోర్ట్ శుభ్రత'},
+      {name:'రచన', tag:'NEW', time:'3 రోజుల క్రమం', task:'రోజు1: 7:00–12:30 🧹 ఫుడ్ కోర్ట్ శుభ్రత | రోజు2: 6:00–1:00 🧹 ఫుడ్ కోర్ట్ శుభ్రత | రోజు3: 5:30–1:00 ☕ టిఫిన్ సెంటర్'},
+      {name:'అంజలి', tag:'మార్పు', time:'3 రోజుల క్రమం', task:'రోజు1: 5:30–1:00 ☕ టిఫిన్ సెంటర్ | రోజు2: 7:00–1:00 🧹 ఫుడ్ కోర్ట్ శుభ్రత | రోజు3: 6:00–1:00 🧹 ఫుడ్ కోర్ట్ శుభ్రత'}
+    ], foot:'🍳 సొంత వంట విరామం — రోజు1: కృష్ణవేణి 9:30–10:15, అంజలి 10:00–10:45, రచన 10:15–10:45 | రోజు2: రచన & అంజలి 9:30–10:15, కృష్ణవేణి 10:00–10:45 | రోజు3: కృష్ణవేణి & అంజలి 9:30–10:15, రచన 10:00–10:45. ⛔ 7:30–9:00 AM టిఫిన్ రద్దీ — ఎవరూ బ్రేక్‌కు వెళ్లకూడదు.'},
+    {title:'☀️ మధ్యాహ్నం షెడ్యూల్ (11:30 AM – 5:00 PM)', color:'#b3261e', rows:[
+      {name:'ఈశ్వర్', tag:'మార్పు', time:'11:30 AM–1:00 PM విశ్రాంతి', task:'1:00 PM నుండి ☕ టిఫిన్ సెంటర్ (కొనసాగుతుంది →)'},
+      {name:'వెంకటేష్', tag:'మార్పు', time:'12:30–4:30 PM', task:'🍛 లంచ్ సెక్షన్ · ☕ 4:30 PM నుండి టిఫిన్ సెంటర్'},
+      {name:'లక్ష్మణ్', tag:'మార్పు', time:'11:30 AM–5:00 PM', task:'☕ 11:30–1:00 టిఫిన్ సెంటర్ · 🍛 1:00–5:00 లంచ్ సెక్షన్'},
+      {name:'రాకేష్', tag:'NEW', time:'12:30–5:00 PM', task:'🍛 లంచ్ సెక్షన్'},
+      {name:'కృష్ణ', tag:'NEW', time:'12:30–4:30 PM', task:'📋 కేటాయించిన విధులు · 😌 4:30–5:30 విశ్రాంతి'},
+      {name:'కృష్ణవేణి', tag:'మార్పు', time:'3 రోజుల క్రమం', task:'రోజు1: 1:00–1:30 లంచ్ బ్రేక్ → 1:30–5:00 🪑 టేబుల్స్ శుభ్రం | రోజు2: 1:00–2:00 విశ్రాంతి → 2:00 నుండి ☕ టిఫిన్ సెంటర్ | రోజు3: 1:00–1:30 లంచ్ బ్రేక్ → 1:30–4:30 🍳 కిచెన్ లోపల → 4:30–5:00 🚽 సాయంత్రం బాత్రూమ్'},
+      {name:'రచన', tag:'NEW', time:'3 రోజుల క్రమం', task:'రోజు1: 12:30–1:00 లంచ్ బ్రేక్ → 1:00–6:00 🍳 కిచెన్ లోపల (4:30–5:00 🚽 సాయంత్రం బాత్రూమ్) | రోజు2: 1:00–1:30 లంచ్ బ్రేక్ → 1:30–5:00 🪑 టేబుల్స్ శుభ్రం | రోజు3: 1:00–2:00 విశ్రాంతి → 2:00 నుండి ☕ టిఫిన్ సెంటర్'},
+      {name:'అంజలి', tag:'మార్పు', time:'3 రోజుల క్రమం', task:'రోజు1: 1:00–2:00 విశ్రాంతి → 2:00 నుండి ☕ టిఫిన్ సెంటర్ | రోజు2: 1:00–1:30 లంచ్ బ్రేక్ → 1:30–4:30 🍳 కిచెన్ లోపల → 4:30–5:00 🚽 సాయంత్రం బాత్రూమ్ | రోజు3: 1:00–1:30 లంచ్ బ్రేక్ → 1:30–5:00 🪑 టేబుల్స్ శుభ్రం'}
+    ], foot:'🔁 రోజు1 → రోజు2 → రోజు3 ప్రతిరోజూ మారుతుంది. యాప్‌లో ఈరోజు ఏ రోజో ఆటోమేటిక్‌గా చూపబడుతుంది.'},
     {title:'🌇 సాయంత్రం షెడ్యూల్ (5:00 PM – 7:30 PM)', color:'#4a2a7a', rows:[
-      {name:'అంజలి', tag:'NEW', time:'5:00–7:30 PM', task:'☕ టిఫిన్ సెంటర్ డ్యూటీ (7:30 PMకి డ్యూటీ ముగింపు)'},
-      {name:'అశోక్', tag:'', time:'5:00–7:30 PM', task:'సెక్షన్ విధులు (కొనసాగుతుంది →)'},
-      {name:'ఈశ్వర్', tag:'NEW', time:'5:00–7:30 PM', task:'సెక్షన్ విధులు (కొనసాగుతుంది →)'},
-      {name:'వెంకటేష్', tag:'', time:'5:00–7:30 PM', task:'🍜 హోటల్ & టిఫిన్ సెంటర్ డ్యూటీ కొనసాగింపు'},
-      {name:'పొన్నయ్య', tag:'', time:'5:00–6:30 PM', task:'☕బ్రేక్'},
-      {name:'కృష్ణవేణి', tag:'మార్పు', time:'5:00–6:00 / 6:00–7:00 PM', task:'రోజు1: విశ్రాంతి 🍳 → 🛏️గది క్లీనింగ్ | రోజు2: 🛏️గది క్లీనింగ్ → విశ్రాంతి 🍳'},
-      {name:'మానసా', tag:'మార్పు', time:'5:00–6:00 / 6:00–7:00 PM', task:'రోజు1: 🛏️గది క్లీనింగ్ → విశ్రాంతి 🍳 | రోజు2: విశ్రాంతి 🍳 → 🛏️గది క్లీనింగ్'}
-    ], foot:'🍳 కృష్ణవేణి & మానసా సాయంత్రం విశ్రాంతి గంటలో రాత్రి భోజనం వండుకోవాలి. ఒకరు విశ్రాంతిలో ఉంటే మరొకరు డ్యూటీలో ఉంటారు.'},
-    {title:'🌙 రాత్రి షెడ్యూల్ (7:30 PM నుండి)', color:'#0e1730', rows:[
-      {name:'అశోక్', tag:'', time:'7:30–8:00 PM', task:'🧹 క్లోజింగ్ — సెక్షన్ మొత్తం శుభ్రంగా ఉంచి డ్యూటీ ముగింపు'},
-      {name:'ఈశ్వర్', tag:'NEW', time:'7:30–8:00 PM', task:'🧹 క్లోజింగ్ — సెక్షన్ మొత్తం శుభ్రంగా ఉంచి డ్యూటీ ముగింపు'},
-      {name:'వెంకటేష్', tag:'', time:'7:30–9:30 PM విశ్రాంతి', task:'9:30 PM – రాత్రి అంతా 🛏️రూమ్స్ డ్యూటీ'},
-      {name:'పొన్నయ్య', tag:'', time:'6:30–11:00 PM', task:'🍽️వెయిటర్ డ్యూటీ'},
-      {name:'కృష్ణవేణి', tag:'', time:'7:00–9:00 PM', task:'🪑🍽️డైనింగ్ టేబుల్స్ & వంటగది పాత్రలు (9 PM తర్వాత డ్యూటీ ముగింపు)'},
-      {name:'మానసా', tag:'', time:'7:00–9:00 PM', task:'🪑🍽️డైనింగ్ టేబుల్స్ & వంటగది పాత్రలు (9 PM తర్వాత డ్యూటీ ముగింపు)'}
-    ], foot:'వెంకటేష్ రూమ్స్ డ్యూటీ రాత్రంతా కొనసాగుతుంది. పొన్నయ్య వెయిటర్ డ్యూటీ 11:00 PM వరకు.'}
+      {name:'ఈశ్వర్', tag:'మార్పు', time:'5:00–7:30 PM', task:'☕ టిఫిన్ సెంటర్ (7:30 PMకి డ్యూటీ ముగింపు)'},
+      {name:'వెంకటేష్', tag:'మార్పు', time:'4:30–7:00 PM', task:'☕ టిఫిన్ సెంటర్ · 😌 7:00–9:00 PM విశ్రాంతి'},
+      {name:'లక్ష్మణ్', tag:'మార్పు', time:'5:00–7:00 PM', task:'🪴 గార్డెన్ ఏరియా & మొక్కలకు నీళ్లు పెట్టడం'},
+      {name:'రాకేష్', tag:'NEW', time:'5:00–7:00 PM', task:'😌 విశ్రాంతి'},
+      {name:'కృష్ణ', tag:'NEW', time:'5:30 PM నుండి', task:'📋 కేటాయించిన విధులు (కొనసాగుతుంది →)'},
+      {name:'కృష్ణవేణి', tag:'మార్పు', time:'3 రోజుల క్రమం', task:'రోజు1: 5:00–6:00 విశ్రాంతి → 6:00 నుండి 🍽️ డిన్నర్ సెక్షన్ | రోజు2: ☕ టిఫిన్ సెంటర్ (8:00 PM వరకు) | రోజు3: 5:00–7:00 విశ్రాంతి'},
+      {name:'రచన', tag:'NEW', time:'3 రోజుల క్రమం', task:'రోజు1: 🍳 కిచెన్ లోపల (6:00 వరకు) → 6:00–7:00 విశ్రాంతి | రోజు2: 5:00–6:00 విశ్రాంతి → 6:00 నుండి 🍽️ డిన్నర్ సెక్షన్ | రోజు3: ☕ టిఫిన్ సెంటర్ (8:00 PM వరకు)'},
+      {name:'అంజలి', tag:'మార్పు', time:'3 రోజుల క్రమం', task:'రోజు1: ☕ టిఫిన్ సెంటర్ (8:00 PM వరకు) | రోజు2: 5:00–7:00 విశ్రాంతి | రోజు3: 5:00–6:00 విశ్రాంతి → 6:00 నుండి 🍽️ డిన్నర్ సెక్షన్'}
+    ], foot:''},
+    {title:'🌙 రాత్రి షెడ్యూల్ (7:00 PM నుండి)', color:'#0e1730', rows:[
+      {name:'లక్ష్మణ్', tag:'మార్పు', time:'7:30–9:30 PM', task:'☕ టిఫిన్ సెంటర్'},
+      {name:'వెంకటేష్', tag:'మార్పు', time:'9:00–11:00 PM', task:'🍽️ డిన్నర్ సెక్షన్'},
+      {name:'రాకేష్', tag:'NEW', time:'7:00–11:00 PM', task:'🍽️ డిన్నర్ సెక్షన్'},
+      {name:'కృష్ణ', tag:'NEW', time:'10:30 PM వరకు', task:'📋 కేటాయించిన విధులు'},
+      {name:'కృష్ణవేణి', tag:'మార్పు', time:'3 రోజుల క్రమం', task:'రోజు1: 🍽️ డిన్నర్ సెక్షన్ 9:00 PM వరకు | రోజు2: 8:00 PMకి ముగింపు | రోజు3: 7:00–10:30 🍽️ డిన్నర్ సెక్షన్'},
+      {name:'రచన', tag:'NEW', time:'3 రోజుల క్రమం', task:'రోజు1: 7:00–10:30 🍽️ డిన్నర్ సెక్షన్ | రోజు2: 🍽️ డిన్నర్ సెక్షన్ 9:00 PM వరకు | రోజు3: 8:00 PMకి ముగింపు'},
+      {name:'అంజలి', tag:'మార్పు', time:'3 రోజుల క్రమం', task:'రోజు1: 8:00 PMకి ముగింపు | రోజు2: 7:00–10:30 🍽️ డిన్నర్ సెక్షన్ | రోజు3: 🍽️ డిన్నర్ సెక్షన్ 9:00 PM వరకు'}
+    ], foot:'వెంకటేష్ & రాకేష్ డిన్నర్ సెక్షన్ 11:00 PM వరకు.'}
   ],
   boxes:[
+    {title:'📋 పనుల వివరాలు (ఏ సెక్షన్‌లో ఏ పనులు)', color:'#1c3363', grid:false, highlight:true, items:[
+      '**🧹 ఫుడ్ కోర్ట్:** 🚽 బాత్రూమ్ శుభ్రపరచడం · 🛏️ రూమ్స్ శుభ్రపరచడం · 🍽️ వంటగది పాత్రలు శుభ్రపరచడం',
+      '**☕ టిఫిన్ సెంటర్:** 🪑 టేబుల్స్ శుభ్రం — రోజుకు 2 సార్లు (ఉదయం & సాయంత్రం) · 🧽 ఫ్లోర్ మాపింగ్ — రోజుకు 2 సార్లు (ఉదయం & సాయంత్రం) · 🍽️ పాత్రలు శుభ్రం',
+      '**☕ టిఫిన్ సెంటర్:** 🧊 ఫ్రిజ్ ప్రతిరోజూ శుభ్రం చేసి సర్దాలి — చెడిపోయిన ఆహారం చెక్ చేసి పారేయాలి · 🔥 సాయంత్రం టిఫిన్ సెంటర్ మూసే ముందు కిచెన్ స్టవ్ శుభ్రం · 📦 టిఫిన్ సెంటర్‌లో అన్నీ సక్రమంగా ఉంచాలి',
+      '**ఈశ్వర్ (టిఫిన్ సెంటర్):** ☕ టీ & కాఫీ వెండింగ్ మెషిన్లు శుభ్రం · 🥤 మాక్‌టెయిల్, టీ & కాఫీ గ్లాసులు శుభ్రంగా, సక్రమంగా · ✨ కౌంటర్‌టాప్ ఎప్పుడూ శుభ్రంగా, సక్రమంగా',
+      '⚠️ **కృష్ణవేణి, రచన, అంజలి:** క్రమం ప్రకారం ఆరోజు ఫుడ్ కోర్ట్‌లో వంటగది పాత్రల డ్యూటీ ఉన్నవారే సాయంత్రం బాత్రూమ్ కూడా శుభ్రం చేయాలి'
+    ]},
     {title:'🍳 సిబ్బంది వంట సమయం', color:'#c1481d', grid:false, highlight:true, items:[
-      '**టిఫిన్ బ్రేక్ (45 ని.):** ప్రతిరోజూ ఒకే క్రమం — మానసా 9:00–9:45 → కృష్ణవేణి 9:45–10:30 → అంజలి 10:30–11:15',
-      '**మధ్యాహ్నం:** ఉదయం వండలేకపోతే — కృష్ణవేణి & మానసా 11:30–12:30 బ్రేక్‌లో · అంజలి 12:30–2:00 బ్రేక్‌లో వండుకుని తినాలి',
-      '**రాత్రి:** అందరూ సాయంత్రం బ్రేక్‌లో వండుకోవాలి (అంజలి 12:30–2:00 బ్రేక్‌లోనే)',
-      '💡 **చిట్కా:** సాయంత్రం వండేటప్పుడే మరుసటి రోజుకు కూడా కూరలు వండుకుంటే పగటిపూట చాలా విశ్రాంతి దొరుకుతుంది.',
-      '⚠️ బ్రేక్‌కు వెళ్లేటప్పుడు, వచ్చేటప్పుడు త్రివేణి గారికి చెప్పాలి · ఆలస్యం అయితే లేట్‌గా లెక్కించబడుతుంది'
+      '**సొంత వంట విరామం (45 ని.):** కృష్ణవేణి, రచన, అంజలి — ఉదయం చార్ట్‌లో ఉన్న సమయాల ప్రకారం (రోజు1/2/3)',
+      '**లంచ్ బ్రేక్:** శుభ్రత డ్యూటీ ఉన్న రోజు 1:00–1:30 (రచన రోజు1: 12:30–1:00) · టిఫిన్ సెంటర్ రోజు 1:00–2:00 విశ్రాంతి',
+      '⚠️ బ్రేక్‌కు వెళ్లేటప్పుడు, వచ్చేటప్పుడు మేనేజర్ గారికి చెప్పాలి · ఆలస్యం అయితే లేట్‌గా లెక్కించబడుతుంది'
     ]},
     {title:'✅ ముఖ్య గమనికలు', color:'#1c6b3c', grid:false, highlight:false, items:[
       '✅ పరిశుభ్రమైన వాతావరణం మా లక్ష్యం.',
       '✅ శుభ్రతలో ఎలాంటి రాజీ లేదు.',
       '✅ సమయపాలన తప్పనిసరి — అప్పగించిన సమయానికి పని పూర్తి చేయాలి.',
-      '✅ కృష్ణవేణి & మానసా ఒకరికొకరు సహకరించుకోవాలి.',
       '✅ ఒకరు బ్రేక్‌కు వెళ్లినప్పుడు మిగతావారు వారి పనిని చూసుకోవాలి — కస్టమర్ సేవ ఆగకూడదు.'
     ]},
     {title:'🔑 పనుల గుర్తులు', color:'#4a2a7a', grid:true, highlight:false, items:[
-      '🚽 బాత్రూమ్','🍽️ వంటగది పాత్రలు','🪑 డైనింగ్ టేబుల్స్','🚗 పార్కింగ్','🚪 తలుపులు','🛏️ రూమ్ క్లీనింగ్',
-      '🧊 ఫ్రిజ్ శుభ్రపరచడం','🍽️ వెయిటర్ డ్యూటీ','☕ బ్రేక్ / టిఫిన్ సెంటర్','😌 విశ్రాంతి','🪟 కిటికీలు','🍳 వంట సమయం {NEW}'
+      '☕ టిఫిన్ సెంటర్','🍛 లంచ్ సెక్షన్','🍽️ డిన్నర్ సెక్షన్','🧹 ఫుడ్ కోర్ట్ శుభ్రత',
+      '🪑 టేబుల్స్ శుభ్రం','🍳 కిచెన్ లోపల / వంట','🚽 బాత్రూమ్','🛏️ రూమ్స్','🧽 మాపింగ్','🧊 ఫ్రిజ్','🔥 స్టవ్','🪴 మొక్కలకు నీళ్లు','😌 విశ్రాంతి','📋 కేటాయించిన విధులు'
     ]},
     {title:'👥 సిబ్బంది విధులు', color:'#b3261e', grid:false, highlight:false, items:[
-      '{NEW} **అంజలి** — టిఫిన్ సెంటర్ డ్యూటీ (5:30 AM–12:30 PM & 2:00–7:30 PM), 10:30–11:15 టిఫిన్ బ్రేక్, 12:30–2:00 బ్రేక్',
-      '**అశోక్** — టీ, కాఫీ, హాట్ వాటర్, కర్రీల వేడి, బయట టేబుల్స్, టిష్యూలు, స్టాక్ చెక్ · క్లోజింగ్ వరకు సెక్షన్ బాధ్యత',
-      '{NEW} **ఈశ్వర్** — అశోక్ లాగే అదే విధులు & సమయాలు',
-      '**కృష్ణవేణి** — బాత్రూమ్, వంటగది పాత్రలు, డైనింగ్ టేబుల్స్, గది క్లీనింగ్ (రొటేషన్‌లో)',
-      '**మానసా** — బాత్రూమ్, వంటగది పాత్రలు, డైనింగ్ టేబుల్స్, గది క్లీనింగ్ (రొటేషన్‌లో)',
-      '**వెంకటేష్** — ఉదయం టిఫిన్ సెంటర్, మధ్యాహ్నం–సాయంత్రం హోటల్ & టిఫిన్ సెంటర్ స్నాక్స్, రాత్రి రూమ్స్ డ్యూటీ (రాత్రంతా)',
-      '**పొన్నయ్య** — ఉదయం క్లీనింగ్ (డైనింగ్ టేబుల్స్, కిటికీలు, కిచెన్ చేర్చి) & వెయిటర్ డ్యూటీ'
+      '**మేనేజర్** — విధులు మారలేదు (టిఫిన్స్ & డైనింగ్ సెక్షన్ పర్యవేక్షణ, స్టాక్, అకౌంట్స్, సిబ్బంది పర్యవేక్షణ)',
+      '**లక్ష్మణ్** — టిఫిన్ సెంటర్, లంచ్ సెక్షన్, సాయంత్రం గార్డెన్ & మొక్కలకు నీళ్లు, రాత్రి టిఫిన్ సెంటర్',
+      '**ఈశ్వర్** — టిఫిన్ సెంటర్ (5:30–11:30 AM & 1:00–7:30 PM)',
+      '**వెంకటేష్** — టిఫిన్ సెంటర్, లంచ్ సెక్షన్, రాత్రి డిన్నర్ సెక్షన్',
+      '{NEW} **రాకేష్** — ఉదయం ఫుడ్ కోర్ట్ శుభ్రత, లంచ్ సెక్షన్, డిన్నర్ సెక్షన్',
+      '{NEW} **కృష్ణ** — 7:00–10:30 AM · 12:30–4:30 PM · 5:30–10:30 PM',
+      '**కృష్ణవేణి · {NEW} రచన · అంజలి** — 3 రోజుల క్రమం: ఫుడ్ కోర్ట్ శుభ్రత, టిఫిన్ సెంటర్, లంచ్ టేబుల్స్ / కిచెన్, టాయిలెట్స్, డిన్నర్ సెక్షన్'
     ]}
   ],
   footer:'🌟 శుభ్రమైన హోటల్ — సంతోషమైన కస్టమర్ — మనందరి బాధ్యత 🌟'
@@ -3548,6 +3674,40 @@ function editWorkerNote(w, elId){
     fields:[{key:'text', label:'పనివారి స్క్రీన్ పైన చూపే గమనిక', type:'textarea', rows:6, value:cur, hint:'**పదం** = బోల్డ్', tr:true}],
     onSave: async v=> v.text ? await save({text:v.text, at:Date.now()}) : await save({deleted:true}),
     onDelete: cur ? async ()=> await save({deleted:true}) : null
+  });
+}
+
+// ---------- quick rename of one worker (used for the manager card) ----------
+// Only the shown name changes; duties, ticks and history stay with the card.
+function openRenameWorker(w){
+  if(!w) return;
+  openForm({
+    title:'👤 పేరు మార్చండి — '+(WORKER_ROLE[w]||displayName(w)),
+    fields:[{key:'name', label:'కొత్త పేరు (English లో టైప్ చేస్తే తెలుగులోకి మారుతుంది)', type:'text',
+             value: (nameOverrides && nameOverrides[w]) || '',
+             hint:'ఖాళీగా వదిలితే "'+(DEFAULT_DISPLAY[w]||w)+'" అని కనబడుతుంది · విధులు, హిస్టరీ మారవు'}],
+    onSave: async v=>{
+      let name = (v.name||'').trim();
+      if(name && LATIN_RE.test(name)){ const tr = await transliterateName(name); if(tr) name = tr; }
+      const map = Object.assign({}, nameOverrides);
+      if(name && name !== w) map[w] = name; else delete map[w];
+      try{
+        await firebaseSet(NAMES_PATH, Object.keys(map).length ? map : null);
+        setDutySyncStatus(true);
+      }catch(e){
+        setDutySyncStatus(false);
+        showToast('సేవ్ కాలేదు — ఇంటర్నెట్ చూసి మళ్ళీ ప్రయత్నించండి');
+        return false;
+      }
+      nameOverrides = map;
+      localSet(NAMES_CACHE_KEY, map);
+      renderWorkers();
+      if(clWorker === w){
+        const role = roleOf(w) ? ' ('+roleOf(w)+')' : '';
+        document.getElementById('topTitle').textContent = '📋 '+displayName(w)+role+' విధులు';
+      }
+      return true;
+    }
   });
 }
 
