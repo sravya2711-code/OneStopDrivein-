@@ -597,7 +597,7 @@ body{overscroll-behavior-y:contain}
 .pst-box .it{font-size:.76rem;line-height:1.55;margin-bottom:3px;}
 .pst-box .gridk{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;}
 .pst-foot{background:#0f1f4d;color:#ffd23f;text-align:center;border-radius:10px;padding:8px;font-weight:800;font-size:.85rem;}
-#screen-schedule-chart{max-width:1180px;padding:12px 8px 100px;}
+#screen-schedule-chart{max-width:none;padding:12px 8px 100px;}
 .pst-colhead .h-time{display:none}
 @media (min-width:560px){ .pst-head h2{font-size:1.5rem} .pst-boxes{grid-template-columns:1fr 1fr} .pst-box.hl{grid-column:1/-1} }
 /* wide screens (tablet / laptop): full poster layout — time | staff | timing | duties | notes */
@@ -641,6 +641,57 @@ body{overscroll-behavior-y:contain}
 #formFields input, #formFields select{margin:6px 0 4px !important;}
 #formFields input[type=color]{height:46px;padding:4px;}
 #formFields .f-hint{font-size:.72rem;color:#999;margin-top:2px;}
+/* ---- live staff chart (large text) ---- */
+.lc-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.lc-zl{font-weight:700;color:var(--navy);font-size:.85rem;min-width:44px;text-align:center}
+.lc{font-family:'Noto Sans Telugu','Gautami',sans-serif;color:#1d2433;font-size:20px;line-height:1.5}
+.lc b{font-weight:800}
+.lc-head{background:#0f1f4d;border-radius:16px;color:#fff;text-align:center;padding:22px 70px 18px;position:relative;margin-bottom:16px}
+.lc-head h2{margin:0;font-size:38px;line-height:1.3;color:#fff}
+.lc-sub{color:#ffd23f;font-weight:700;font-size:20px;margin-top:6px}
+.lc-badge{display:inline-block;margin-top:10px;background:#e8590c;color:#fff;font-weight:700;font-size:17px;padding:4px 16px;border-radius:20px}
+.lc-ic{position:absolute;top:18px;font-size:44px}.lc-ic.l{left:18px}.lc-ic.r{right:18px}
+.lc-band{border:3px solid;border-radius:14px;overflow:hidden;background:#fff;margin-bottom:18px}
+.lc-bt{color:#fff;text-align:center;font-weight:800;font-size:28px;padding:10px}
+.lc-grid{display:grid;grid-template-columns:110px 1fr}
+.lc-side{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;border-right:1px solid #e3e3e3;padding:10px 4px}
+.lc-big{font-size:56px;line-height:1.1}.lc-rng{color:#c0392b;font-weight:800;font-size:19px;margin-top:8px;line-height:1.4}
+.lc-colh,.lc-row{display:grid;grid-template-columns:160px 210px 1fr}
+.lc-colh{font-weight:800;font-size:19px;text-align:center;border-bottom:1px solid #e3e3e3}
+.lc-colh div{padding:8px 4px}
+.lc-row{border-bottom:1px solid #e6e6e6}.lc-row:last-child{border-bottom:none}.lc-row.chg{background:#fffaf2}
+.lc-nm{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-weight:800;font-size:25px;padding:10px 4px;border-right:1px solid #ececec}
+.lc-tag{margin-top:4px;background:#e8590c;color:#fff;font-size:13px;font-weight:700;padding:1px 9px;border-radius:9px}
+.lc-tag.chg{background:#a5760d}
+.lc-time{color:#c0392b;font-weight:800;font-size:20px;padding:12px 12px;border-right:1px solid #ececec}
+.lc-tasks{padding:10px 16px;font-size:20px;line-height:1.55}
+.lc-ln{padding-left:1.3em;text-indent:-1.3em;margin:2px 0}
+.lc-tm{color:#8a1f1f;font-weight:800;font-size:18px;white-space:nowrap}
+.lc-day{display:flex;gap:10px;padding:7px 0;border-bottom:1px dashed #ddd}.lc-day:last-child{border-bottom:none}
+.lc-day.today{background:#fff6d6;border-radius:10px;padding:7px 8px;margin:0 -8px}
+.lc-dl{flex-shrink:0;color:#fff;font-weight:800;font-size:16px;border-radius:8px;padding:2px 10px;height:fit-content;margin-top:4px;white-space:nowrap}
+.lc-notes{border-top:1px dashed #d8d2c0;padding:12px 18px;font-size:19px;line-height:1.6}
+.lc-box{border:2px solid #d9d2bd;border-radius:14px;padding:14px 18px;background:#fff;margin-bottom:16px}
+.lc-box.hl{border-color:#e6a100;background:#fff8e1}
+.lc-box h3{margin:0 0 10px;text-align:center;font-size:26px}
+.lc-it{font-size:19px;line-height:1.65;margin-bottom:4px}
+.lc-who{border-top:1px dashed #e0d6bb;padding-top:10px;margin-top:10px}
+.lc-who:first-of-type{border-top:none;margin-top:0;padding-top:0}
+.lc-who h4{margin:0 0 6px;font-size:22px;color:#1c3363}
+.lc-fq{display:inline-block;font-size:15px;font-weight:700;border-radius:8px;padding:0 8px;margin-right:6px;background:#eef3fb;color:#1c3363}
+.lc-foot{background:#0f1f4d;color:#ffd23f;text-align:center;border-radius:12px;padding:14px;font-weight:800;font-size:24px}
+/* phone held upright: stacked rows, large text, no zoom needed */
+.lc.m{font-size:18px}
+.lc.m .lc-head{padding:16px 14px 14px}.lc.m .lc-head h2{font-size:25px}.lc.m .lc-sub{font-size:14px}.lc.m .lc-badge{font-size:13px}.lc.m .lc-ic{display:none}
+.lc.m .lc-bt{font-size:21px}
+.lc.m .lc-grid{grid-template-columns:1fr}.lc.m .lc-side,.lc.m .lc-colh{display:none}
+.lc.m .lc-row{grid-template-columns:1fr;padding-bottom:4px}
+.lc.m .lc-nm{flex-direction:row;justify-content:flex-start;gap:10px;border-right:none;padding:12px 14px 0;font-size:23px}
+.lc.m .lc-tag{margin-top:0}
+.lc.m .lc-time{border-right:none;padding:2px 14px;font-size:17px}
+.lc.m .lc-tasks{padding:4px 14px 10px;font-size:18px}
+.lc.m .lc-tm{font-size:16px}.lc.m .lc-dl{font-size:14px}
+.lc.m .lc-notes,.lc.m .lc-it{font-size:17px}.lc.m .lc-box h3{font-size:21px}.lc.m .lc-who h4{font-size:19px}.lc.m .lc-foot{font-size:18px}
 </style>
 
 
@@ -3475,7 +3526,7 @@ function renderChartPoster(c){
   if(c.footer) h += `<div class="pst-foot">⭐ ${richText(String(c.footer).replace(/🌟/g,'').trim())} ⭐</div>`;
   return h + '</div>';
 }
-function renderChart(){
+function renderChartOld(){   // old hand-made chart, kept for reference — replaced by the live chart below
   const el = document.getElementById('chartBody');
   if(!el) return;
   const c = chartData();
@@ -3803,6 +3854,244 @@ async function setWorkerHidden(encodedKey, hide){
   renderWorkers();
   refreshWorkerModals();
   showToast(hide ? 'తీసివేయబడ్డారు 🗑️' : 'తిరిగి చేర్చబడ్డారు ✅');
+}
+
+// =====================================================================
+// ============ LIVE STAFF SCHEDULE CHART (built from today's duties) ===
+// =====================================================================
+// Drawn fresh from the duties in this app every time the chart opens —
+// timed schedules (with every edit / added / deleted duty), the 3-day
+// rotation, task-list duties and deleted workers. Nothing to update by hand.
+const LC_W = 1200;                       // chart drawing width (scaled to fit the screen)
+const LC_TAGS_UNTIL = '2026-12-31';      // NEW / మార్పు tags show until this date
+const LC_NEW = ['రాకేష్','కృష్ణ','రచన'];
+const LC_CHG = ['ఈశ్వర్','వెంకటేష్','లక్ష్మణ్','కృష్ణవేణి','అంజలి'];
+const LC_NAME_COLORS = ['#1c6b3c','#1c3363','#b3261e','#4a2a7a','#c1481d','#0e6e7a','#8a4b08','#6b2fa0','#0b6e4f'];
+const LC_ICONS = [["సొంత వంట","🍳"],["వెండింగ్","☕"],["గ్లాసులు","🥤"],["కౌంటర్‌టాప్","✨"],["స్టవ్","🔥"],
+  ["ఫ్రిజ్","🧊"],["మాపింగ్","🧽"],["సాయంత్రం బాత్రూమ్","🚽"],["మిర్రర్","🪞"],["వంట ఇంఛార్జ్","👨‍🍳"],
+  ["భోజన విరామం","🍛"],["టిఫిన్ సెంటర్","☕"],["టిఫిన్స్","☕"],["కిచెన్ లోపల","🍳"],["టేబుల్స్","🪑"],
+  ["లంచ్ సెక్షన్","🍛"],["డిన్నర్ సెక్షన్","🍽️"],["డైనింగ్","🍽️"],["వెయిటర్","🍽️"],["బాత్రూమ్","🚽"],["రూమ్","🛏️"],
+  ["ఫుడ్ కోర్ట్","🧹"],["మొక్కలకు","🪴"],["కేటాయించిన","📋"],["బ్రేక్","😌"],["విశ్రాంతి","😌"]];
+const LC_PREFIXES = ['ఫుడ్ కోర్ట్','టిఫిన్ సెంటర్'];
+const LC_BANDS = [
+  {key:'morning',   title:'🌅 ఉదయం షెడ్యూల్ (5:30 AM – 12:30 PM)',  color:'#1c6b3c', light:'#e8f0eb', ic:'🌅', rng:['5:30 AM','12:30 PM']},
+  {key:'afternoon', title:'☀️ మధ్యాహ్నం షెడ్యూల్ (12:30 PM – 5:00 PM)', color:'#b3261e', light:'#f7e9e8', ic:'☀️', rng:['12:30 PM','5:00 PM']},
+  {key:'evening',   title:'🌇 సాయంత్రం షెడ్యూల్ (5:00 PM – 7:00 PM)',  color:'#4a2a7a', light:'#edeaf2', ic:'🌇', rng:['5:00 PM','7:00 PM']},
+  {key:'night',     title:'🌙 రాత్రి షెడ్యూల్ (7:00 PM నుండి)',          color:'#0e1730', light:'#e7e8ea', ic:'🌙', rng:['7:00 PM','నుండి']}
+];
+const LC_NOTES = {
+  morning:   '⛔ <b>7:30–9:00 AM టిఫిన్ రద్దీ</b> — ఎవరూ బ్రేక్‌కు వెళ్లకూడదు.<br>🍳 సొంత వంట విరామం సమయానికే తిరిగి రావాలి.<br>🔁 3 రోజుల క్రమం — ఈరోజు ఏ రోజో <b>★ ఈరోజు</b> గుర్తుతో చూపబడుతుంది.',
+  afternoon: '⚠️ ఆరోజు <b>వంటగది పాత్రల (కిచెన్ లోపల) డ్యూటీ</b> ఉన్నవారే సాయంత్రం బాత్రూమ్ కూడా శుభ్రం చేయాలి.<br>☕ టిఫిన్ సెంటర్: టేబుల్స్ & ఫ్లోర్ మాపింగ్ ఉదయం, సాయంత్రం — రోజుకు 2 సార్లు.',
+  evening:   '🔥 టిఫిన్ సెంటర్ మూసే ముందు కిచెన్ స్టవ్ శుభ్రం చేయాలి.<br>ఒకరు విశ్రాంతిలో ఉంటే మిగతావారు వారి పనిని చూసుకోవాలి.',
+  night:     'డిన్నర్ సెక్షన్ ముగిసే వరకు సెక్షన్ శుభ్రంగా ఉంచాలి.'
+};
+
+function lcIcon(t){ for(const [k,e] of LC_ICONS){ if(t.indexOf(k)>=0) return e; } return '🧹'; }
+function lcShort(t){
+  const p = String(t||'').split(/\s*-\s*/).map(x=>x.trim()).filter(Boolean);
+  if(p.length!==2) return String(t||'').replace(' - ','–');
+  let a = p[0]; const b = p[1];
+  const ma = /(AM|PM)$/i.exec(a), mb = /(AM|PM)$/i.exec(b);
+  if(ma && mb && ma[1].toUpperCase()===mb[1].toUpperCase()) a = a.replace(/\s*(AM|PM)$/i,'');
+  return a+'–'+b;
+}
+function lcClean(t){
+  t = String(t||'').replace(/\n/g,' · ');
+  t = t.replace('టిఫిన్ సెంటర్ – ఫ్రిజ్ శుభ్రపరచడం · చెడిపోయిన ఆహారం చెక్ చేసి పారేయాలి · సక్రమంగా సర్దాలి','టిఫిన్ సెంటర్ – ఫ్రిజ్ శుభ్రం & చెడిపోయిన ఆహారం పారేయాలి');
+  t = t.replace(/^విశ్రాంతి – సొంత వంట & భోజనం.*$/,'సొంత వంట & భోజనం విరామం');
+  t = t.replace(' (ఈరోజు వంటగది పాత్రల డ్యూటీ ఉన్నవారు)','');
+  t = t.replace('టిఫిన్ సెంటర్‌లో అన్నీ సక్రమంగా సర్ది ఉంచడం','టిఫిన్ సెంటర్ – అన్నీ సక్రమంగా సర్ది ఉంచడం');
+  t = t.replace('కిచెన్ స్టవ్ శుభ్రపరచడం (టిఫిన్ సెంటర్ మూసే ముందు)','టిఫిన్ సెంటర్ – మూసే ముందు స్టవ్ శుభ్రం');
+  t = t.replace('టిఫిన్ సెంటర్‌లో వంట ఇంఛార్జ్','టిఫిన్ సెంటర్ – వంట ఇంఛార్జ్');
+  return t;
+}
+// several duties at the same time → one line "icon Section: a, b, c"
+function lcSlotLines(tasks){
+  const groups = {}, order = [];
+  tasks.forEach(raw=>{
+    const t = lcClean(raw);
+    let pre = null, rest = t;
+    LC_PREFIXES.forEach(p=>{ if(t.indexOf(p+' – ')===0){ pre = p; rest = t.slice(p.length+3); } });
+    const key = pre || t;
+    if(!groups[key]){ groups[key] = []; order.push(key); }
+    if(pre) groups[key].push(rest);
+  });
+  return order.map(k=>{
+    if(LC_PREFIXES.indexOf(k)>=0){
+      const ic = k==='ఫుడ్ కోర్ట్' ? lcIcon(k+' '+groups[k].join(' ')) : lcIcon(k);
+      return groups[k].length ? `${ic} <b>${escNote(k)}:</b> ${groups[k].map(escNote).join(', ')}` : `${ic} ${escNote(k)}`;
+    }
+    return `${lcIcon(k)} ${escNote(k)}`;
+  });
+}
+function lcByTime(ts){
+  const slots = {}, order = [];
+  ts.forEach(t=>{ if(!slots[t.time]){ slots[t.time] = []; order.push(t.time); } slots[t.time].push(t.task); });
+  order.sort((a,b)=>{ const x = startMinutes(a), y = startMinutes(b); return (x===null?9999:x)-(y===null?9999:y); });
+  return order.map(tm=>[tm, slots[tm]]);
+}
+function lcSpan(ts){
+  let s = null, sTxt = '', e = -1, eTxt = '';
+  ts.forEach(t=>{
+    const p = String(t.time||'').split(/\s*-\s*/);
+    const a = startMinutes(p[0]);
+    if(a!==null && (s===null || a<s)){ s = a; sTxt = p[0].trim(); }
+    if(p.length===2){ const b = startMinutes(p[1]); if(b!==null && b>e){ e = b; eTxt = p[1].trim(); } }
+  });
+  if(s===null) return ts.length ? ts[0].time : '';
+  return eTxt ? lcShort(sTxt+' - '+eTxt) : sTxt;
+}
+function lcLines(ts, multi){
+  const out = [];
+  lcByTime(ts).forEach(([tm,tasks])=>{
+    lcSlotLines(tasks).forEach(ln=> out.push((multi?`<span class="lc-tm">${escNote(lcShort(tm))}</span> `:'')+ln));
+  });
+  return out.map(l=>`<div class="lc-ln">${l}</div>`).join('');
+}
+
+// ---- collect the live duties for every worker on the list ----
+async function lcLoad(){
+  const out = [];
+  const jobs = allWorkers().map(async w=>{
+    const r = {w, name:displayName(w), rot:false, days:{}, list:null};
+    if(SCHEDULE[w]){
+      r.rot = hasRotation(w);
+      const sets = r.rot ? Object.keys(SCHEDULE[w]).map(Number) : [1];
+      await Promise.all(sets.map(async d=>{
+        let edits = null;
+        try{ edits = await firebaseGet(shiftEditPath(w,d)); localSet(shiftLocalKey(w,d), edits||{}); }
+        catch(e){ edits = await localGet(shiftLocalKey(w,d)); }
+        r.days[d] = buildShiftTasks(w, d, edits||{}).map(t=>({time:t.time, task:t.task, shift:taskShift(t)}));
+      }));
+      if(r.rot) r.today = autoDetectDay(w);
+    }
+    if(isChecklistWorker(w)){
+      let ov = {}, cu = {};
+      try{ ov = (await firebaseGet(CHECKLIST_PATH+'/override/'+clKey(w))) || {}; }catch(e){}
+      try{ cu = (await firebaseGet(CHECKLIST_PATH+'/custom/'+clKey(w))) || {}; }catch(e){}
+      const list = (CHECKLIST_DUTIES[w]||[]).filter(d=>!(ov[d.id] && ov[d.id].deleted))
+        .map(d=>{ const o = ov[d.id]; return o ? {name:o.name||d.name, freq:o.freq||d.freq, wdays:o.wdays||d.wdays||[]} : {name:d.name, freq:d.freq, wdays:d.wdays||[]}; });
+      Object.keys(cu).forEach(id=>{ const c = cu[id]; if(c && c.name) list.push({name:c.name, freq:c.freq, wdays:c.wdays||[]}); });
+      r.list = list;
+    }
+    return r;
+  });
+  (await Promise.all(jobs)).forEach(r=>out.push(r));
+  // fixed-schedule staff first (in list order), the rotating staff last
+  return out.filter(r=>!r.rot).concat(out.filter(r=>r.rot));
+}
+
+function lcTag(w){
+  if(todayStr() > LC_TAGS_UNTIL) return '';
+  if(LC_NEW.indexOf(w)>=0) return '<span class="lc-tag">NEW</span>';
+  if(LC_CHG.indexOf(w)>=0) return '<span class="lc-tag chg">మార్పు</span>';
+  return '';
+}
+function lcRender(workers){
+  const FQ = {daily:'ప్రతిరోజూ', weekly:'వారానికి ఒకసారి', monthly:'నెలకు ఒకసారి', biweekly:'2 వారాలకు', twice_weekly:'వారానికి 2 సార్లు', anytime:'అవసరమైనప్పుడు'};
+  let h = `<div class="lc-head"><span class="lc-ic l">🧹</span><span class="lc-ic r">✨</span>
+    <h2>హోటల్ సిబ్బంది పనుల షెడ్యూల్ చార్ట్</h2>
+    <div class="lc-sub">—— శుభ్రత మా లక్ష్యం • శుభ్రత ఆరోగ్యం • శుభ్రమైన పరిసరాలు – మెరుగైన సేవ! ——</div>
+    <div class="lc-badge">🔄 యాప్‌లోని డ్యూటీల నుండి ఆటోమేటిక్‌గా · ${escNote(fmtDate(new Date()))}</div></div>`;
+  LC_BANDS.forEach(b=>{
+    let rows = '', n = 0;
+    workers.forEach(r=>{
+      let tm, body;
+      if(r.rot){
+        const days = Object.keys(r.days).map(Number).sort();
+        const parts = days.map(d=>{
+          const ts = r.days[d].filter(t=>t.shift===b.key);
+          if(!ts.length) return '';
+          const today = d===r.today;
+          return `<div class="lc-day${today?' today':''}"><span class="lc-dl" style="background:${b.color}">రోజు${d}${today?' ★ ఈరోజు':''}</span><div>${lcLines(ts,true)}</div></div>`;
+        }).join('');
+        if(!parts) return;
+        tm = days.length+' రోజుల క్రమం'; body = parts;
+      } else {
+        const ts = (r.days[1]||[]).filter(t=>t.shift===b.key);
+        if(!ts.length) return;
+        tm = lcSpan(ts); body = lcLines(ts, lcByTime(ts).length>1);
+      }
+      rows += `<div class="lc-row${lcTag(r.w)?' chg':''}"><div class="lc-nm" style="color:${LC_NAME_COLORS[n++%LC_NAME_COLORS.length]}">${escNote(r.name)}${lcTag(r.w)}</div>
+        <div class="lc-time">⏰ ${escNote(tm)}</div><div class="lc-tasks">${body}</div></div>`;
+    });
+    if(!rows) return;
+    h += `<div class="lc-band" style="border-color:${b.color}"><div class="lc-bt" style="background:${b.color}">${escNote(b.title)}</div>
+      <div class="lc-grid"><div class="lc-side"><div class="lc-big">${b.ic}</div><div class="lc-rng">${b.rng[0]}<br>–<br>${b.rng[1]}</div></div>
+      <div><div class="lc-colh" style="background:${b.light}"><div>సిబ్బంది</div><div>సమయం</div><div>పనులు</div></div>${rows}</div></div>
+      <div class="lc-notes" style="background:${b.light}"><b style="color:${b.color}">📝 గమనికలు:</b> ${LC_NOTES[b.key]}</div></div>`;
+  });
+  h += `<div class="lc-box hl"><h3 style="color:#1c3363">📋 పనుల వివరాలు (ఏ సెక్షన్‌లో ఏ పనులు)</h3>
+    <div class="lc-it"><b>🧹 ఫుడ్ కోర్ట్:</b> 🚽 బాత్రూమ్ శుభ్రపరచడం · 🛏️ రూమ్స్ శుభ్రపరచడం · 🍽️ వంటగది పాత్రలు శుభ్రపరచడం</div>
+    <div class="lc-it"><b>☕ టిఫిన్ సెంటర్:</b> 🪑 టేబుల్స్ శుభ్రం — రోజుకు 2 సార్లు (ఉదయం & సాయంత్రం) · 🧽 ఫ్లోర్ మాపింగ్ — రోజుకు 2 సార్లు (ఉదయం & సాయంత్రం) · 🍽️ పాత్రలు శుభ్రం · 🧊 ఫ్రిజ్ ప్రతిరోజూ శుభ్రం చేసి సర్దాలి — చెడిపోయిన ఆహారం చెక్ చేసి పారేయాలి · 🔥 మూసే ముందు కిచెన్ స్టవ్ శుభ్రం · 📦 అన్నీ సక్రమంగా ఉంచాలి</div>
+    <div class="lc-it"><b>☕ టిఫిన్ సెంటర్ కౌంటర్:</b> టీ & కాఫీ వెండింగ్ మెషిన్లు శుభ్రం · 🥤 మాక్‌టెయిల్, టీ & కాఫీ గ్లాసులు శుభ్రంగా, సక్రమంగా · ✨ కౌంటర్‌టాప్ ఎప్పుడూ శుభ్రంగా</div>
+    <div class="lc-it">⚠️ <b>3 రోజుల క్రమం:</b> ఆరోజు వంటగది పాత్రల (కిచెన్ లోపల) డ్యూటీ ఉన్నవారే సాయంత్రం బాత్రూమ్ కూడా శుభ్రం చేయాలి</div></div>`;
+  const listed = workers.filter(r=>r.list && r.list.length);
+  if(listed.length){
+    h += `<div class="lc-box"><h3 style="color:#4a2a7a">🗓️ టాస్క్ లిస్ట్ విధులు (రోజువారీ / వారం / నెల)</h3>` + listed.map(r=>
+      `<div class="lc-who"><h4>${escNote(r.name)}</h4>` + r.list.map(t=>{
+        const fq = t.freq==='weekdays' ? normWdays(t.wdays).map(d=>WDAY_SHORT[d]).join(', ') : (FQ[t.freq]||t.freq);
+        return `<div class="lc-it"><span class="lc-fq">${escNote(fq)}</span>${escNote(t.name)}</div>`;
+      }).join('') + '</div>').join('') + '</div>';
+  }
+  h += `<div class="lc-box"><h3 style="color:#1c6b3c">✅ ముఖ్య గమనికలు</h3>
+    <div class="lc-it">✅ పరిశుభ్రమైన వాతావరణం మా లక్ష్యం — శుభ్రతలో ఎలాంటి రాజీ లేదు.</div>
+    <div class="lc-it">✅ సమయపాలన తప్పనిసరి — అప్పగించిన సమయానికి పని పూర్తి చేయాలి.</div>
+    <div class="lc-it">✅ ఒకరు బ్రేక్‌కు వెళ్లినప్పుడు మిగతావారు వారి పనిని చూసుకోవాలి — కస్టమర్ సేవ ఆగకూడదు.</div>
+    <div class="lc-it">✅ పని పూర్తయ్యాక యాప్‌లో ✓ టిక్ చేయాలి.</div></div>`;
+  h += `<div class="lc-foot">⭐ శుభ్రమైన హోటల్ — సంతోషమైన కస్టమర్ — మనందరి బాధ్యత ⭐</div>`;
+  return h;
+}
+
+// ---- zoom (the app blocks pinch-zoom, so the chart has its own buttons) ----
+let lcZoom = 'fit';
+function lcIsPhone(){ const sc = document.getElementById('lcScroll'); return !!sc && sc.clientWidth > 0 && sc.clientWidth < 760; }
+function lcApplyZoom(){
+  const sc = document.getElementById('lcScroll'), inner = document.getElementById('lcInner');
+  if(!sc || !inner) return;
+  const phone = lcIsPhone();
+  inner.classList.toggle('m', phone);
+  inner.style.width = phone ? 'auto' : LC_W+'px';
+  const fit = phone ? 1 : Math.min(1, (sc.clientWidth || LC_W) / LC_W);
+  const z = lcZoom==='fit' ? fit : lcZoom;
+  inner.style.zoom = z;
+  const lbl = document.getElementById('lcZoomLbl');
+  if(lbl) lbl.textContent = Math.round(z*100)+'%';
+}
+function lcZoomBy(f){
+  const sc = document.getElementById('lcScroll');
+  const cur = lcZoom==='fit' ? (lcIsPhone() ? 1 : Math.min(1,(sc?sc.clientWidth:LC_W)/LC_W)) : lcZoom;
+  lcZoom = Math.max(0.25, Math.min(1.5, Math.round(cur*f*100)/100));
+  lcApplyZoom();
+}
+function lcZoomFit(){ lcZoom = 'fit'; lcApplyZoom(); }
+window.addEventListener('resize', ()=>{ lcApplyZoom(); });
+
+// replaces the old hand-made chart
+async function renderChart(){
+  const el = document.getElementById('chartBody');
+  if(!el) return;
+  const tg = document.getElementById('chartEditToggle'); if(tg) tg.style.display = 'none';
+  if(!el.querySelector('#lcInner')){
+    el.innerHTML = `<div class="lc-tools">
+        <button type="button" class="ctl" onclick="lcZoomBy(0.8)" aria-label="చిన్నగా">🔍 −</button>
+        <span id="lcZoomLbl" class="lc-zl"></span>
+        <button type="button" class="ctl" onclick="lcZoomBy(1.25)" aria-label="పెద్దగా">🔍 +</button>
+        <button type="button" class="ctl" onclick="lcZoomFit()">↔️ స్క్రీన్‌కు సరిపడా</button>
+        <button type="button" class="ctl" onclick="renderChart()">🔄 రిఫ్రెష్</button>
+      </div>
+      <div id="lcScroll" style="overflow:auto;-webkit-overflow-scrolling:touch;"><div id="lcInner" class="lc" style="width:${LC_W}px"><div class="hist-empty">లోడ్ అవుతోంది…</div></div></div>`;
+    lcApplyZoom();
+  }
+  try{
+    const workers = await lcLoad();
+    setDutySyncStatus(true);
+    document.getElementById('lcInner').innerHTML = lcRender(workers);
+  }catch(e){
+    setDutySyncStatus(false);
+    document.getElementById('lcInner').innerHTML = '<div class="hist-empty">చార్ట్ లోడ్ కాలేదు — ఇంటర్నెట్ చూసి 🔄 నొక్కండి</div>';
+  }
+  lcApplyZoom();
 }
 
 renderHome();
