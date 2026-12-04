@@ -190,6 +190,13 @@
   .due-row .amt{flex:0 0 auto; font-weight:700; color:var(--absent); font-family:'Poppins',sans-serif;}
   .due-open{flex:0 0 auto; border:1.5px solid var(--line); background:#fff; border-radius:8px; font-family:inherit;
     font-size:11.5px; font-weight:700; color:var(--teal-800); padding:5px 9px;}
+  .due-month{display:flex; align-items:center; gap:8px; margin-top:12px; padding:8px 2px 2px;
+    border-top:1px dashed var(--line);}
+  .due-month .dm-lbl{flex:1; min-width:0; font-weight:700; font-size:13.5px;}
+  .due-month .dm-lbl span{display:block; font-size:10.5px; font-weight:600; color:var(--absent);}
+  .dm-close{flex:0 0 auto; border:0; background:var(--teal-800); color:#fff; border-radius:9px; font-family:inherit;
+    font-size:12px; font-weight:700; padding:7px 10px; line-height:1.25; text-align:center;}
+  .dm-close span{display:block; font-size:9.5px; font-weight:400; opacity:.8;}
   .due-slot{margin-top:8px;}
   .due-slot .salary-card{margin-bottom:0; box-shadow:none;}
   .closed-note{font-size:11.5px; color:var(--ink-soft); background:#F3EEE1; border-radius:9px;
@@ -3187,6 +3194,81 @@ function renderHistory(){
 
 // which unpaid periods are opened up on the Staff tab ('workerId|y-m-half')
 let openDues = {};
+function groupDuesByMonth(periods){
+  const out = [];
+  periods.forEach(x=>{
+    let g = out.find(o=> o.parts.y===x.parts.y && o.parts.m===x.parts.m);
+    if(!g){ g = {parts:{y:x.parts.y, m:x.parts.m, half:1}, periods:[], total:0}; out.push(g); }
+    g.periods.push(x); g.total += x.left;
+  });
+  return out;
+}
+
+// Close one whole month of a former worker's salary in one go. Writes a normal
+// payment record for every unpaid period in that month, so History, Summary and the
+// salary card all read it the same way. The amount can be less than what is owed
+// (or 0) — the month is closed either way and stops showing as owed.
+function openCloseMonthModal(workerId, y, m){
+  const w = state.workers.find(x=> x.id===workerId);
+  if(!w) return;
+  const periods = formerDuePeriods(w).filter(x=> x.parts.y===y && x.parts.m===m);
+  if(!periods.length) return;
+  const due = periods.reduce((s,x)=> s + x.left, 0);
+  const label = periodBottomLabel({y, m, half:1});
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.innerHTML = `
+    <div class="modal">
+      <h3>🔒 ${w.te} — ${label} జీతం మూసివేయండి<span class="en2" style="font-weight:400">${w.name} · close this month's salary</span></h3>
+      <div class="wn-hint">
+        ${periods.map(x=> `${scopeLabelOf(w, x.parts)}: <b>${fmtRupee(x.left)}</b>`).join('<br>')}
+        <br>మొత్తం బాకీ (total owed): <b>${fmtRupee(due)}</b>
+      </div>
+      <div class="field"><label>ఇచ్చిన తేదీ (Date)</label><input type="date" id="cmDate" value="${todayStr()}"></div>
+      <div class="field"><label>ఇచ్చిన మొత్తం (Amount given ₹)</label>
+        <input type="number" inputmode="numeric" id="cmAmt" value="${due}">
+        <div class="fieldhint" id="cmHint"></div></div>
+      <div class="field"><label>నోట్ (Note, optional — cash / GPay / reason)</label><input type="text" id="cmNote" placeholder=""></div>
+      <div class="modal-actions">
+        <button class="btn ghost" id="cmCancel">రద్దు</button>
+        <button class="btn primary" id="cmSave">నెల మూసివేయి</button>
+      </div>
+    </div>`;
+  document.body.appendChild(bg);
+  const amtEl = bg.querySelector('#cmAmt'), hintEl = bg.querySelector('#cmHint');
+  const upd = ()=>{
+    const a = Number(amtEl.value)||0;
+    hintEl.innerHTML = a>=due
+      ? `✓ పూర్తిగా ఇచ్చారు.<span class="en2">Paid in full — the month is closed.</span>`
+      : a>0
+      ? `${fmtRupee(due-a)} తక్కువ ఇచ్చారు — అయినా ఈ నెల మూసివేయబడుతుంది.<span class="en2">${fmtRupee(due-a)} less than owed — the month is still closed and the difference is written off.</span>`
+      : `ఏమీ ఇవ్వకుండా ఈ నెల మూసివేయబడుతుంది.<span class="en2">Closed without paying — the whole ${fmtRupee(due)} is written off.</span>`;
+  };
+  amtEl.addEventListener('input', upd); upd();
+  bg.querySelector('#cmCancel').addEventListener('click', ()=> bg.remove());
+  bg.addEventListener('click', e=>{ if(e.target===bg) bg.remove(); });
+  bg.querySelector('#cmSave').addEventListener('click', ()=>{
+    const date = bg.querySelector('#cmDate').value || todayStr();
+    let left = Math.max(0, Number(amtEl.value)||0);
+    const typed = bg.querySelector('#cmNote').value.trim();
+    const short = left < due;
+    // spread the amount over the periods, oldest first
+    periods.forEach((x, i)=>{
+      const isLast = i===periods.length-1;
+      const give = isLast ? left : Math.min(left, x.left);
+      left -= give;
+      const sepIds = extrasFor(w, x.parts).filter(v=> v.paid && v.paid.date).map(v=> v.id);
+      setPayment(w, x.parts, {
+        date, amount: give, at: Date.now(), sepIds, monthClosed: true,
+        note: [typed, short ? 'నెల మూసివేశారు (closed · owed '+fmtRupee(x.left)+')' : 'నెల మూసివేశారు (month closed)'].filter(Boolean).join(' · ')
+      });
+      delete openDues[w.id+'|'+x.parts.y+'-'+x.parts.m+'-'+x.parts.half];
+    });
+    saveState();
+    bg.remove();
+    render();
+  });
+}
 function dueSectionHTML(dues){
   if(!dues.length) return '';
   const grand = dues.reduce((s,d)=> s + d.total, 0);
@@ -3207,7 +3289,12 @@ function dueSectionHTML(dues){
             <span class="en">చివరి పని రోజు · last day ${w.endDate?fmtShort(w.endDate):'—'}${w.closeNote?' · '+escapeText(w.closeNote):''}</span></div>
           <div class="tot">${fmtRupee(d.total)}<small>ఇవ్వాలి · owed</small></div>
         </div>
-        ${d.periods.map(x=>{
+        ${groupDuesByMonth(d.periods).map(g=>`
+          <div class="due-month">
+            <div class="dm-lbl">${periodBottomLabel(g.parts)}<span>${g.periods.length} పీరియడ్${g.periods.length>1?'లు':''} · ${fmtRupee(g.total)} బాకీ</span></div>
+            <button class="dm-close" data-w="${w.id}" data-y="${g.parts.y}" data-m="${g.parts.m}">🔒 నెల జీతం మూసివేయి<span>Close ${periodBottomLabel(g.parts)} salary</span></button>
+          </div>
+          ${g.periods.map(x=>{
           const k = w.id+'|'+x.parts.y+'-'+x.parts.m+'-'+x.parts.half;
           const st = x.sn.e.stats;
           const open = !!openDues[k];
@@ -3215,10 +3302,10 @@ function dueSectionHTML(dues){
               <div class="lbl">${scopeLabelOf(w, x.parts)}${x.isFinal?' · చివరి జీతం':''}
                 <span>హాజరు ${st.present}P · ${st.half}½ · ${st.absent}A${x.sn.recovered?' · అడ్వాన్స్ కోత '+fmtRupee(x.sn.recovered):''}${x.sn.canteenTotal?' · క్యాంటీన్ '+fmtRupee(x.sn.canteenTotal):''}</span></div>
               <div class="amt">${fmtRupee(x.left)}</div>
-              <button class="due-open" data-k="${k}">${open?'మూసివేయి ▴':'తెరువు ▾'}</button>
+              <button class="due-open" data-k="${k}">${open?'దాచు ▴':'తెరువు ▾'}</button>
             </div>
             ${open ? `<div class="due-slot" data-w="${w.id}" data-y="${x.parts.y}" data-m="${x.parts.m}" data-h="${x.parts.half}">${salaryCardsHTML([w], x.parts)}</div>` : ''}`;
-        }).join('')}
+          }).join('')}`).join('')}
       </div>`;
     }).join('')}`;
 }
@@ -3289,6 +3376,9 @@ function renderWorkers(){
       <div class="card">${formerRows}</div>` : ''}
   `;
 
+  main.querySelectorAll('.dm-close').forEach(btn=>{
+    btn.addEventListener('click', ()=> openCloseMonthModal(btn.dataset.w, Number(btn.dataset.y), Number(btn.dataset.m)));
+  });
   main.querySelectorAll('.due-open').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       const k = btn.dataset.k;
