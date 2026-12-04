@@ -173,6 +173,25 @@
   .closed-acts button span{display:block; font-size:9px; font-weight:400; opacity:.65;}
   .closed-acts .w-erase{color:var(--absent); border-color:#EBC9C0;}
   .closed-acts .w-erase.is-locked{color:var(--ink-soft); border-color:var(--line); opacity:.65;}
+  /* former staff whose salary is still owed — Staff tab only */
+  .due-link{display:block; width:100%; text-align:left; margin:0 0 12px; padding:10px 12px; border-radius:10px;
+    border:1px solid #EBC9C0; background:#FBECE8; color:#8A3B2A; font-family:inherit; font-size:13px; font-weight:700; line-height:1.4;}
+  .due-link span{display:block; font-size:11px; font-weight:400; opacity:.85; margin-top:2px;}
+  .due-card{border-color:#EBC9C0;}
+  .due-head{display:flex; align-items:center; gap:10px;}
+  .due-head .wname{flex:1; min-width:0;}
+  .due-head .avatar{background:var(--ink-soft);}
+  .due-head .tot{flex:0 0 auto; text-align:right; font-weight:700; color:var(--absent); font-family:'Poppins',sans-serif; font-size:17px;}
+  .due-head .tot small{display:block; font-size:9.5px; font-weight:600; opacity:.75; font-family:'Noto Sans Telugu',sans-serif;}
+  .due-row{display:flex; align-items:center; gap:8px; padding:9px 8px 9px 10px; margin-top:8px;
+    border-left:4px solid var(--absent); background:#FCF3F1; border-radius:9px; font-size:13px;}
+  .due-row .lbl{flex:1; min-width:0; font-weight:600; line-height:1.35;}
+  .due-row .lbl span{display:block; font-size:10.5px; color:var(--ink-soft); font-weight:400;}
+  .due-row .amt{flex:0 0 auto; font-weight:700; color:var(--absent); font-family:'Poppins',sans-serif;}
+  .due-open{flex:0 0 auto; border:1.5px solid var(--line); background:#fff; border-radius:8px; font-family:inherit;
+    font-size:11.5px; font-weight:700; color:var(--teal-800); padding:5px 9px;}
+  .due-slot{margin-top:8px;}
+  .due-slot .salary-card{margin-bottom:0; box-shadow:none;}
   .closed-note{font-size:11.5px; color:var(--ink-soft); background:#F3EEE1; border-radius:9px;
     padding:8px 10px; margin-top:10px; line-height:1.5;}
   .closed-note span{display:block; font-size:10.5px; opacity:.75; margin-top:2px;}
@@ -796,6 +815,63 @@ function lifetimePaid(w){
   return Object.keys(state.payments||{})
     .filter(k=> k.split('|')[0]===w.id)
     .reduce((s,k)=> s + (Number(state.payments[k].amount)||0), 0);
+}
+
+// ---- closed accounts whose salary was never paid ------------------------------
+// Walks every pay period of a closed worker, from his first record to his last
+// working day, and returns the ones with salary still owed and no payment marked.
+// A period counts only if attendance was marked in it (or it holds his last day),
+// so months from before the app was used never show up as false dues.
+function workerFirstDate(w){
+  if(w.startDate) return w.startDate;
+  const ds = Object.keys(state.attendance[w.id]||{})
+    .concat((state.advances||[]).filter(a=> a.workerId===w.id).map(a=> a.date))
+    .concat((state.canteen||[]).filter(c=> c.workerId===w.id).map(c=> c.date))
+    .filter(Boolean).sort();
+  return ds[0] || null;
+}
+function workerLastDate(w){
+  if(w.endDate) return w.endDate;
+  const ds = Object.keys(state.attendance[w.id]||{}).sort();
+  return ds[ds.length-1] || w.closedOn || null;
+}
+function formerDuePeriods(w){
+  if(!isClosed(w)) return [];
+  const last = workerLastDate(w);
+  if(!last) return [];
+  const first = workerFirstDate(w) || last;
+  const monthly = w.payFreq==='monthly';
+  let p = partsFromDate(first);
+  if(monthly) p = {y:p.y, m:p.m, half:1};
+  const endP = partsFromDate(last);
+  const after = (a,b)=> a.y!==b.y ? a.y>b.y : a.m!==b.m ? a.m>b.m : (!monthly && a.half>b.half);
+  const out = [];
+  let guard = 0;
+  while(!after(p, endP) && guard++ < 120){
+    if(inScope(w, p) && !getPayment(w, p)){
+      const b = scopeBounds(w, p);
+      const marked = scopeDates(w, p).some(d=> statusFor(w.id, d));
+      const isFinal = last >= b.start && last <= b.end;
+      if(marked || isFinal){
+        const sn = salaryNet(w, p);
+        const left = Math.round(sn.net) - Math.round(sn.extraPaidSep||0);
+        if(left > 0) out.push({parts:{y:p.y, m:p.m, half:p.half}, left, sn, isFinal});
+      }
+    }
+    p = stepPeriod(p, monthly ? 2 : 1);
+  }
+  return out;
+}
+function closedWithDues(){
+  return closedWorkers()
+    .map(w=>{ const periods = formerDuePeriods(w);
+      return {w, periods, total: periods.reduce((s,x)=> s + x.left, 0)}; })
+    .filter(d=> d.periods.length);
+}
+function scopeLabelOf(w, parts){
+  return w.payFreq==='monthly'
+    ? periodBottomLabel(parts)+' · పూర్తి నెల'
+    : periodTopLabel(parts)+' '+periodBottomLabel(parts);
 }
 
 // migrate any previously-saved workers (from before roles existed, or before salary
@@ -2047,10 +2123,24 @@ function absencesForScope(w, parts){
 function renderSalary(){
   const main = document.getElementById('mainArea');
   const parts = currentPeriodParts();
-  const list = workersForPeriod(parts);
+  // Closed accounts never show here — their unpaid salary lives in its own section on
+  // the 👥 Staff tab ("Former staff — salary not paid").
+  const list = workersForPeriod(parts).filter(w=> !isClosed(w));
+  const dues = closedWithDues();
+  const dueTotal = dues.reduce((s,d)=> s + d.total, 0);
   main.innerHTML = `<div class="section-title">వర్కర్ల వారీగా జీతం</div>` +
+    (dues.length ? `<button class="due-link" id="goDues">⚠️ ${dues.length} మాజీ సిబ్బందికి జీతం బాకీ · ${fmtRupee(dueTotal)}<span>${dues.length} former staff not paid yet — shown on the 👥 Staff tab · tap to open</span></button>` : '') +
     (list.length===0 ? '<div class="empty">ఈ పీరియడ్‌కు సిబ్బంది ఎవరూ లేరు</div>' : '') +
-    list.map(w=>{
+    salaryCardsHTML(list, parts);
+  bindSalaryCards(main, parts);
+  const gd = main.querySelector('#goDues');
+  if(gd) gd.addEventListener('click', ()=> switchTab('workers', 'dueSection'));
+}
+
+// One salary card per worker for one pay period. Used by the Salary tab and, for
+// closed accounts, by the "salary not paid" section on the Staff tab.
+function salaryCardsHTML(list, parts){
+  return list.map(w=>{
       const {isMonthly, exempt, stats, missedDays, dim, daysThisPeriod, dailyRate, fullPeriodAmount, monthTotal, deduction, penaltyRate, warnDeductDays, warningDeduction, notEmployedDays, earned} = computeEarned(w, parts);
       const {advs, recovered, givenNow, owedBefore, owedAfter, tip, canteenList, canteenTotal, ct, food, extras, extraTotal, extraPaidSep, net} = salaryNet(w, parts);
       // What has actually been handed over so far, and what is still left to give.
@@ -2189,7 +2279,10 @@ function renderSalary(){
         <button class="add-advance-btn deduct-btn" data-w="${w.id}" data-type="repaid">\u2212 జీతం నుండి అడ్వాన్స్ తీసివేయండి (Deduct advance from salary)</button>
       </div>`;
     }).join('');
+}
 
+// Wires up every button inside the salary cards found under `main`, for period `parts`.
+function bindSalaryCards(main, parts){
   main.querySelectorAll('.edit-pencil').forEach(el=>{
     el.addEventListener('click', ()=> openEditWorkerModal(el.dataset.edit));
   });
@@ -2212,20 +2305,20 @@ function renderSalary(){
     });
   });
   main.querySelectorAll('.pay-btn').forEach(btn=>{
-    btn.addEventListener('click', ()=> openPaySalaryModal(btn.dataset.w, Number(btn.dataset.net)));
+    btn.addEventListener('click', ()=> openPaySalaryModal(btn.dataset.w, Number(btn.dataset.net), parts));
   });
   main.querySelectorAll('.undo[data-act="unpay"]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       const w = state.workers.find(x=>x.id===btn.dataset.w);
       if(confirm('చెల్లింపు గుర్తును తీసివేయాలా?\nUndo this salary payment record?')){
-        clearPayment(w, currentPeriodParts());
+        clearPayment(w, parts);
         saveState();
         render();
       }
     });
   });
   main.querySelectorAll('.canteen-row').forEach(el=>{
-    el.addEventListener('click', ()=> openCanteenModal(el.dataset.canteen));
+    el.addEventListener('click', ()=> openCanteenModal(el.dataset.canteen, parts));
   });
   main.querySelectorAll('.add-extra-btn').forEach(btn=>{
     btn.addEventListener('click', ()=> openExtraPayModal(btn.dataset.w, parts));
@@ -2282,7 +2375,7 @@ function renderSalary(){
       saveState();
       render();
       if(cb.checked){
-        const inp = document.querySelector(`.gasAmt[data-w="${w.id}"]`);
+        const inp = main.querySelector(`.gasAmt[data-w="${w.id}"]`) || document.querySelector(`.gasAmt[data-w="${w.id}"]`);
         if(inp) inp.focus();
       }
     });
@@ -3092,10 +3185,50 @@ function renderHistory(){
   });
 }
 
+// which unpaid periods are opened up on the Staff tab ('workerId|y-m-half')
+let openDues = {};
+function dueSectionHTML(dues){
+  if(!dues.length) return '';
+  const grand = dues.reduce((s,d)=> s + d.total, 0);
+  return `
+    <div class="section-title" id="dueSection" style="margin-top:16px;">మాజీ సిబ్బంది — జీతం బాకీ · Former staff, salary not paid (${dues.length})</div>
+    <div class="warn-note">ఖాతా మూసివేసిన వారి జీతం ఇంకా ఇవ్వలేదు. ఇవి జీతం టాబ్‌లో కనిపించవు — ఇక్కడ మాత్రమే.
+      ఇచ్చిన తర్వాత "తెరువు" నొక్కి <b>✓ జీతం చెల్లించారు</b> గుర్తించండి.
+      <span class="en2">Closed accounts with salary still owed. They no longer appear on the Salary tab — only here. Open a period and tap "Mark salary paid" once you hand it over.</span>
+      <div style="margin-top:6px;font-weight:700;">మొత్తం బాకీ · total owed: ${fmtRupee(grand)}</div>
+    </div>
+    ${dues.map(d=>{
+      const w = d.w;
+      return `<div class="card due-card">
+        <div class="due-head">
+          <div class="avatar">${w.name.charAt(0)}</div>
+          <div class="wname">${w.te} <span class="pill closed">మాజీ</span>
+            <span class="en">${w.name}${w.role?' · '+w.role:''}</span>
+            <span class="en">చివరి పని రోజు · last day ${w.endDate?fmtShort(w.endDate):'—'}${w.closeNote?' · '+escapeText(w.closeNote):''}</span></div>
+          <div class="tot">${fmtRupee(d.total)}<small>ఇవ్వాలి · owed</small></div>
+        </div>
+        ${d.periods.map(x=>{
+          const k = w.id+'|'+x.parts.y+'-'+x.parts.m+'-'+x.parts.half;
+          const st = x.sn.e.stats;
+          const open = !!openDues[k];
+          return `<div class="due-row">
+              <div class="lbl">${scopeLabelOf(w, x.parts)}${x.isFinal?' · చివరి జీతం':''}
+                <span>హాజరు ${st.present}P · ${st.half}½ · ${st.absent}A${x.sn.recovered?' · అడ్వాన్స్ కోత '+fmtRupee(x.sn.recovered):''}${x.sn.canteenTotal?' · క్యాంటీన్ '+fmtRupee(x.sn.canteenTotal):''}</span></div>
+              <div class="amt">${fmtRupee(x.left)}</div>
+              <button class="due-open" data-k="${k}">${open?'మూసివేయి ▴':'తెరువు ▾'}</button>
+            </div>
+            ${open ? `<div class="due-slot" data-w="${w.id}" data-y="${x.parts.y}" data-m="${x.parts.m}" data-h="${x.parts.half}">${salaryCardsHTML([w], x.parts)}</div>` : ''}`;
+        }).join('')}
+      </div>`;
+    }).join('')}`;
+}
+
 function renderWorkers(){
   const main = document.getElementById('mainArea');
   const current = activeWorkers();
   const former = closedWorkers();
+  const dues = closedWithDues();
+  const dueOf = {}; dues.forEach(d=> dueOf[d.w.id] = d.total);
 
   const payLine = w => w.payFreq==='monthly'
     ? fmtRupee(w.monthly||0)+'/month fixed · paid monthly · '+(absentExempt(w) ? 'absences not deducted' : 'absent day −'+fmtRupee(w.dayRate||0))
@@ -3127,6 +3260,7 @@ function renderWorkers(){
         <span class="en">చివరి పని రోజు · last day ${w.endDate?fmtShort(w.endDate):'—'}${w.endDate?' · hidden from '+fmtShort(addDays(w.endDate,1)):''}${w.closedOn?' · closed '+fmtShort(w.closedOn):''}${w.closeNote?' · '+w.closeNote:''}</span>
         <span class="en">రికార్డు: ${c.days} హాజరు రోజులు · ${c.pays} జీతం చెల్లింపులు (${fmtRupee(paid)}) · ${c.advs} అడ్వాన్స్ · ${c.warns} హెచ్చరికలు</span>
         ${Math.round(bal)!==0?`<span class="en" style="color:var(--absent);font-weight:600">బకాయి అడ్వాన్స్ ${fmtRupee(bal)} — ఇంకా సెటిల్ కాలేదు</span>`:''}
+        ${dueOf[w.id]?`<span class="en" style="color:var(--absent);font-weight:600">జీతం బాకీ ${fmtRupee(dueOf[w.id])} — పైన చూడండి (salary not paid, see above)</span>`:''}
       </div>
       <div class="closed-acts">
         <button class="w-redate" data-w="${w.id}">తేదీ మార్చండి<span>Change date</span></button>
@@ -3148,10 +3282,23 @@ function renderWorkers(){
       <span class="en2">Closing an account keeps every record for ever. Permanent erase is only allowed for a worker who has no records at all (a typo entry).</span>
     </div>
 
+    ${dueSectionHTML(dues)}
+
     ${former.length ? `
-      <div class="section-title">మాజీ సిబ్బంది · Closed accounts (${former.length})</div>
+      <div class="section-title" style="margin-top:16px;">మాజీ సిబ్బంది · Closed accounts (${former.length})</div>
       <div class="card">${formerRows}</div>` : ''}
   `;
+
+  main.querySelectorAll('.due-open').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const k = btn.dataset.k;
+      if(openDues[k]) delete openDues[k]; else openDues[k] = true;
+      render();
+    });
+  });
+  main.querySelectorAll('.due-slot').forEach(slot=>{
+    bindSalaryCards(slot, {y:Number(slot.dataset.y), m:Number(slot.dataset.m), half:Number(slot.dataset.h)});
+  });
 
   main.querySelectorAll('.wDayRate').forEach(inp=>{
     inp.addEventListener('change', ()=>{
@@ -3225,6 +3372,7 @@ function renderWorkers(){
     });
   });
   main.querySelectorAll('.edit-pencil').forEach(el=>{
+    if(el.closest('.due-slot')) return;   // already wired by bindSalaryCards
     el.addEventListener('click', ()=> openEditWorkerModal(el.dataset.edit));
   });
   document.getElementById('addWorkerBtn').addEventListener('click', openAddWorkerModal);
@@ -3260,7 +3408,7 @@ function openCloseWorkerModal(workerId){
         <label class="chk"><input type="checkbox" id="clSettle"> ఇప్పుడే సెటిల్ చేయండి — చివరి జీతం నుండి ${fmtRupee(bal)} తీసివేయండి
           <span class="en2">Records a repayment on the last working day, so his final salary shows the deduction.</span></label>
       </div>` : ''}
-      ${unpaid ? `<div class="period-hint bad">ఈ పీరియడ్ (${periodTopLabel(parts)} · ${periodBottomLabel(parts)}) జీతం ఇంకా చెల్లించలేదు — జీతం టాబ్‌లో అతని కార్డు కనిపిస్తుంది, అక్కడ చెల్లించి గుర్తించండి.</div>` : ''}
+      ${unpaid ? `<div class="period-hint bad">ఈ పీరియడ్ (${periodTopLabel(parts)} · ${periodBottomLabel(parts)}) జీతం ఇంకా చెల్లించలేదు — మూసివేసిన తర్వాత ఇది 👥 సిబ్బంది టాబ్‌లో "జీతం బాకీ" విభాగంలో కనిపిస్తుంది, అక్కడ చెల్లించి గుర్తించండి.<span class="en2">Unpaid salary moves to the "Former staff, salary not paid" section on the Staff tab.</span></div>` : ''}
       <div class="modal-actions">
         <button class="btn ghost" id="clCancel">రద్దు</button>
         <button class="btn primary" id="clSave">ఖాతా మూసివేయి</button>
@@ -3445,10 +3593,10 @@ function escapeText(s){
     ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
-function openCanteenModal(workerId){
+function openCanteenModal(workerId, partsArg){
   const w = state.workers.find(x=> x.id===workerId);
   if(!w) return;
-  const parts = currentPeriodParts();
+  const parts = partsArg || currentPeriodParts();
   const b = scopeBounds(w, parts);
   const today = todayStr();
   // Default to today when today falls inside the period being viewed, otherwise the
@@ -3748,9 +3896,9 @@ function openWarningModal(presetWorkerId){
   });
 }
 
-function openPaySalaryModal(workerId, netSuggested){
+function openPaySalaryModal(workerId, netSuggested, partsArg){
   const w = state.workers.find(x=>x.id===workerId);
-  const parts = currentPeriodParts();
+  const parts = partsArg || currentPeriodParts();
   const scopeLabel = w.payFreq==='monthly'
     ? periodBottomLabel(parts) + ' (పూర్తి నెల)'
     : periodTopLabel(parts) + ' ' + periodBottomLabel(parts);
@@ -3946,6 +4094,17 @@ function openEditWorkerModal(workerId){
 }
 
 // ---- nav ----
+// Jump to a tab from inside the app (e.g. the "former staff not paid" link).
+function switchTab(tab, scrollToId){
+  document.querySelectorAll('nav.tabbar button').forEach(b=> b.classList.toggle('active', b.dataset.tab===tab));
+  currentTab = tab;
+  render();
+  const el = scrollToId && document.getElementById(scrollToId);
+  if(el){
+    const hdr = document.querySelector('header');
+    window.scrollTo({top: el.getBoundingClientRect().top + window.scrollY - (hdr ? hdr.offsetHeight : 0) - 8, behavior:'instant'});
+  } else window.scrollTo({top:0, behavior:'instant'});
+}
 document.querySelectorAll('nav.tabbar button').forEach(btn=>{
   btn.addEventListener('click', ()=>{
     document.querySelectorAll('nav.tabbar button').forEach(b=>b.classList.remove('active'));
