@@ -197,6 +197,37 @@
   .dm-close{flex:0 0 auto; border:0; background:var(--teal-800); color:#fff; border-radius:9px; font-family:inherit;
     font-size:12px; font-weight:700; padding:7px 10px; line-height:1.25; text-align:center;}
   .dm-close span{display:block; font-size:9.5px; font-weight:400; opacity:.8;}
+  .att-cal{display:flex; align-items:center; gap:10px; flex:1; min-width:0; border:0; background:none; padding:0;
+    font-family:inherit; color:inherit; text-align:left; cursor:pointer;}
+  .att-cal .wname{min-width:0;}
+  .att-cal .cal-hint{color:var(--teal-700); font-size:10.5px;}
+  .former-cal{display:flex; flex-wrap:wrap; gap:7px;}
+  .fc-chip{display:flex; align-items:center; gap:7px; background:var(--card); border:1px solid var(--line);
+    border-radius:22px; padding:4px 12px 4px 5px; font-family:inherit; font-size:13px; font-weight:600; color:var(--ink); text-align:left;}
+  .fc-chip .avatar{width:28px; height:28px; font-size:12px; background:var(--ink-soft);}
+  .fc-chip .en{display:block; font-size:10px; font-weight:400; color:var(--ink-soft);}
+  .dm-att{flex:0 0 auto; border:1.5px solid var(--line); background:#fff; color:var(--teal-800); border-radius:9px;
+    font-family:inherit; font-size:12px; font-weight:700; padding:6px 9px; line-height:1.25; text-align:center;}
+  .dm-att span{display:block; font-size:9.5px; font-weight:400; opacity:.7;}
+  .wa-strip{background:var(--teal-800); color:#fff; margin:0 0 10px;}
+  .wa-strip button:disabled{opacity:.3;}
+  .wa-counts{display:flex; flex-wrap:wrap; gap:4px; margin-bottom:10px;}
+  .wa-counts .pill{margin-left:0; font-size:12px; padding:3px 9px;}
+  .wa-grid{display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; margin-bottom:8px;}
+  .wa-dow{text-align:center; font-size:10px; color:var(--ink-soft); font-weight:700; padding-bottom:2px;}
+  .wa-cell{border-radius:8px; padding:4px 2px; text-align:center; line-height:1.15; min-height:42px; border:1px solid var(--line); background:#fff;}
+  .wa-cell .n{display:block; font-size:10px; color:var(--ink-soft);}
+  .wa-cell .s{display:block; font-size:15px; font-weight:700;}
+  .wa-cell.p{background:#E5F0E4; border-color:#C6E1C8;} .wa-cell.p .s{color:var(--present);}
+  .wa-cell.h{background:#FBF0DA; border-color:#F0DDB0;} .wa-cell.h .s{color:var(--gold-600);}
+  .wa-cell.a{background:#F6E2DD; border-color:#EBC9C0;} .wa-cell.a .s{color:var(--absent);}
+  .wa-cell.blank .s{color:var(--ink-soft); font-weight:400;}
+  .wa-cell.out{background:#F3EEE1; border-color:transparent; opacity:.55;}
+  .wa-cell.last{outline:2px solid var(--absent); outline-offset:-1px;}
+  .wa-pay{display:flex; justify-content:space-between; gap:8px; font-size:12.5px; padding:7px 9px; border-radius:8px; margin-bottom:5px;}
+  .wa-pay span:last-child{font-weight:700; text-align:right;}
+  .wa-pay.ok{background:#EFF5EF; color:var(--present);}
+  .wa-pay.due{background:#FBEFEC; color:var(--absent);}
   .due-slot{margin-top:8px;}
   .due-slot .salary-card{margin-bottom:0; box-shadow:none;}
   .closed-note{font-size:11.5px; color:var(--ink-soft); background:#F3EEE1; border-radius:9px;
@@ -2006,8 +2037,10 @@ function renderAttendance(){
         const st = statusFor(w.id, selectedDate);
         const past = !employedOn(w, selectedDate);
         return `<div class="worker-row${past?' is-closed':''}">
-          <div class="avatar">${w.name.charAt(0)}</div>
-          <div class="wname">${w.te}${past?'<span class="pill closed">మాజీ</span>':''}<span class="en">${w.name}${w.role?' · '+w.role:''}</span></div>
+          <button class="att-cal" data-cal="${w.id}" title="నెల హాజరు చూడండి">
+            <div class="avatar">${w.name.charAt(0)}</div>
+            <div class="wname">${w.te}${past?'<span class="pill closed">మాజీ</span>':''}<span class="en">${w.name}${w.role?' · '+w.role:''}</span><span class="en cal-hint">📅 నెల చూడండి</span></div>
+          </button>
           <div class="status-btns">
             <button class="sbtn p ${st==='P'?'active':''}" data-w="${w.id}" data-s="P">P</button>
             <button class="sbtn h ${st==='H'?'active':''}" data-w="${w.id}" data-s="H">½</button>
@@ -2028,8 +2061,24 @@ function renderAttendance(){
           <button class="cn-toggle" id="toggleFormer">${showFormerStaff ? 'దాచు<span>hide</span>' : 'చూపించు<span>show</span>'}</button>
         </div>
       </div>` : ''}
-    <div class="empty">P = హాజరు (Present) · ½ = అర్ధ రోజు (Half day) · A = గైర్హాజరు (Absent)<br>మళ్ళీ నొక్కితే తీసివేయబడుతుంది (tap again to clear)</div>
+    ${closedWorkers().length ? `
+    <div class="section-title" style="margin-top:14px;">📅 మాజీ సిబ్బంది హాజరు · Former staff attendance</div>
+    <div class="former-cal">${closedWorkers().map(w=>`
+      <button class="fc-chip" data-cal="${w.id}"><span class="avatar">${w.name.charAt(0)}</span>
+        <span>${w.te}<span class="en">${w.name}${w.endDate?' · last '+fmtShort(w.endDate):''}</span></span></button>`).join('')}
+    </div>` : ''}
+    <div class="empty">P = హాజరు (Present) · ½ = అర్ధ రోజు (Half day) · A = గైర్హాజరు (Absent)<br>మళ్ళీ నొక్కితే తీసివేయబడుతుంది (tap again to clear)<br>పేరు నొక్కితే ఆ నెల మొత్తం హాజరు కనిపిస్తుంది (tap a name to see the whole month)</div>
   `;
+  main.querySelectorAll('[data-cal]').forEach(el=>{
+    el.addEventListener('click', ()=>{
+      const w = state.workers.find(x=> x.id===el.dataset.cal);
+      if(!w) return;
+      // open on the month being marked; former staff past their last day open on that last month
+      let p = partsFromDate(selectedDate);
+      if(isClosed(w) && w.endDate && selectedDate > w.endDate) p = partsFromDate(w.endDate);
+      openWorkerAttendanceModal(w.id, p.y, p.m);
+    });
+  });
   main.querySelectorAll('.sbtn').forEach(btn=>{
     btn.addEventListener('click', ()=> setStatus(btn.dataset.w, selectedDate, btn.dataset.s));
   });
@@ -3204,6 +3253,67 @@ function groupDuesByMonth(periods){
   return out;
 }
 
+// One worker's attendance for one month, as a calendar — read-only. Used for former
+// staff, whose days no longer show on the attendance tab. ‹ › moves between months
+// within the time he was on record.
+function openWorkerAttendanceModal(workerId, y, m){
+  const w = state.workers.find(x=> x.id===workerId);
+  if(!w) return;
+  // current staff can be looked at up to this month; former staff up to their last day
+  const lastDate = isClosed(w) ? (workerLastDate(w) || todayStr()) : todayStr();
+  const firstP = partsFromDate(workerFirstDate(w) || lastDate);
+  const lastP  = partsFromDate(lastDate);
+  const mIdx = p => p.y*12 + p.m;
+  let cur = {y, m, half:1};
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal">
+      <h3>📅 ${w.te} — హాజరు<span class="en2" style="font-weight:400">${w.name}${w.role?' · '+w.role:''} · attendance</span></h3>
+      <div id="waBody"></div>
+      <div class="modal-actions"><button class="btn primary" id="waClose">సరే (Close)</button></div>
+    </div>`;
+  document.body.appendChild(bg);
+  const body = bg.querySelector('#waBody');
+  function draw(){
+    const mb = monthBounds(cur);
+    const dates = monthDatesOf(cur);
+    const lead = new Date(mb.start+'T00:00:00').getDay();
+    let P=0,H=0,A=0,blank=0;
+    const cells = dates.map(d=>{
+      const s = statusFor(w.id, d), emp = employedOn(w, d) && d <= todayStr();   // days still to come stay blank
+      if(s==='P') P++; else if(s==='H') H++; else if(s==='A') A++; else if(emp) blank++;
+      const cls = s==='P'?'p':s==='H'?'h':s==='A'?'a':(emp?'blank':'out');
+      const txt = s==='P'?'P':s==='H'?'½':s==='A'?'A':(emp?'–':'');
+      return `<div class="wa-cell ${cls}${d===w.endDate?' last':''}"><span class="n">${Number(d.slice(8))}</span><span class="s">${txt}</span></div>`;
+    }).join('');
+    // salary status for this month
+    const halves = w.payFreq==='monthly' ? [{y:cur.y,m:cur.m,half:1}] : monthHalves(cur);
+    const pay = halves.filter(p=> inScope(w,p)).map(p=>{
+      const rec = getPayment(w, p);
+      return `<div class="wa-pay ${rec?'ok':'due'}"><span>${scopeLabelOf(w,p)}</span><span>${rec
+        ? '✓ '+fmtRupee(rec.amount)+' · '+fmtShort(rec.date)+(rec.monthClosed?' · మూసివేశారు':'')
+        : 'ఇవ్వలేదు · '+fmtRupee(Math.max(0, Math.round(salaryNet(w,p).net)))}</span></div>`;
+    }).join('');
+    const canPrev = mIdx(cur) > mIdx(firstP), canNext = mIdx(cur) < mIdx(lastP);
+    body.innerHTML = `
+      <div class="period-strip wa-strip">
+        <button id="waPrev" ${canPrev?'':'disabled'}>‹</button>
+        <div class="period-label">${periodBottomLabel(cur)}</div>
+        <button id="waNext" ${canNext?'':'disabled'}>›</button>
+      </div>
+      <div class="wa-counts"><span class="pill present">${P} P</span><span class="pill half">${H} ½</span><span class="pill absent">${A} A</span>${blank?`<span class="pill closed">${blank} గుర్తించలేదు</span>`:''}</div>
+      <div class="wa-grid">${TE_DOW.map(d=>`<div class="wa-dow">${d}</div>`).join('')}${'<div></div>'.repeat(lead)}${cells}</div>
+      <div class="fieldhint">P = హాజరు · ½ = అర్ధ రోజు · A = గైర్హాజరు · – = గుర్తించలేదు (counted as worked) · ఖాళీ = పనిలో లేరు${w.endDate?' · ఎరుపు అంచు = చివరి పని రోజు':''}</div>
+      ${pay ? `<div class="wa-paywrap"><div class="section-title" style="margin:10px 0 6px">జీతం · salary</div>${pay}</div>` : ''}`;
+    const pv = body.querySelector('#waPrev'), nx = body.querySelector('#waNext');
+    if(canPrev) pv.addEventListener('click', ()=>{ cur = cur.m===1?{y:cur.y-1,m:12,half:1}:{y:cur.y,m:cur.m-1,half:1}; draw(); });
+    if(canNext) nx.addEventListener('click', ()=>{ cur = cur.m===12?{y:cur.y+1,m:1,half:1}:{y:cur.y,m:cur.m+1,half:1}; draw(); });
+  }
+  draw();
+  bg.querySelector('#waClose').addEventListener('click', ()=> bg.remove());
+  bg.addEventListener('click', e=>{ if(e.target===bg) bg.remove(); });
+}
+
 // Close one whole month of a former worker's salary in one go. Writes a normal
 // payment record for every unpaid period in that month, so History, Summary and the
 // salary card all read it the same way. The amount can be less than what is owed
@@ -3292,6 +3402,7 @@ function dueSectionHTML(dues){
         ${groupDuesByMonth(d.periods).map(g=>`
           <div class="due-month">
             <div class="dm-lbl">${periodBottomLabel(g.parts)}<span>${g.periods.length} పీరియడ్${g.periods.length>1?'లు':''} · ${fmtRupee(g.total)} బాకీ</span></div>
+            <button class="dm-att" data-w="${w.id}" data-y="${g.parts.y}" data-m="${g.parts.m}">📅 హాజరు<span>Attendance</span></button>
             <button class="dm-close" data-w="${w.id}" data-y="${g.parts.y}" data-m="${g.parts.m}">🔒 నెల జీతం మూసివేయి<span>Close ${periodBottomLabel(g.parts)} salary</span></button>
           </div>
           ${g.periods.map(x=>{
@@ -3350,6 +3461,7 @@ function renderWorkers(){
         ${dueOf[w.id]?`<span class="en" style="color:var(--absent);font-weight:600">జీతం బాకీ ${fmtRupee(dueOf[w.id])} — పైన చూడండి (salary not paid, see above)</span>`:''}
       </div>
       <div class="closed-acts">
+        <button class="w-att" data-w="${w.id}">📅 హాజరు<span>Attendance</span></button>
         <button class="w-redate" data-w="${w.id}">తేదీ మార్చండి<span>Change date</span></button>
         <button class="w-reopen" data-w="${w.id}">తిరిగి తెరవండి<span>Reopen</span></button>
         <button class="w-erase ${c.total?'is-locked':''}" data-w="${w.id}" data-n="${c.total}">శాశ్వతంగా తొలగించు<span>${c.total?'locked — has records':'Erase'}</span></button>
@@ -3376,6 +3488,16 @@ function renderWorkers(){
       <div class="card">${formerRows}</div>` : ''}
   `;
 
+  main.querySelectorAll('.dm-att').forEach(btn=>{
+    btn.addEventListener('click', ()=> openWorkerAttendanceModal(btn.dataset.w, Number(btn.dataset.y), Number(btn.dataset.m)));
+  });
+  main.querySelectorAll('.w-att').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const w = state.workers.find(x=> x.id===btn.dataset.w);
+      const p = partsFromDate(workerLastDate(w) || todayStr());
+      openWorkerAttendanceModal(w.id, p.y, p.m);
+    });
+  });
   main.querySelectorAll('.dm-close').forEach(btn=>{
     btn.addEventListener('click', ()=> openCloseMonthModal(btn.dataset.w, Number(btn.dataset.y), Number(btn.dataset.m)));
   });
