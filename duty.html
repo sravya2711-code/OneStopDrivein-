@@ -1551,12 +1551,25 @@ function rotCount(w){ return (SCHEDULE[w] && SCHEDULE[w][3]) ? 3 : 2; }
 // 3-day rotation counts from a fixed start day (5 Dec 2026 = Day-1), so the
 // cycle never breaks at the turn of the year
 const ROT3_START = new Date(2026, 11, 5);
+// Krishnaveni, Rachana & Anjali move together — when the owner taps "మార్చండి"
+// the new day is saved as a shared starting point {date, day} (synced to every
+// phone), and each following day carries on from it: 3 → 1 → 2 → 3 …
+const ROT3_GROUP = ["కృష్ణవేణి","రచన","అంజలి"];
+function rot3Anchor(){
+  const a = pageContent && pageContent.rot3Anchor;
+  if(a && /^\d{4}-\d{2}-\d{2}$/.test(a.date||'') && a.day>=1 && a.day<=3){
+    const p = a.date.split('-').map(Number);
+    return {start:new Date(p[0], p[1]-1, p[2]), day:Number(a.day)};
+  }
+  return {start:ROT3_START, day:1};
+}
 function autoDetectDay(w){
   const d = new Date();
   if(w && rotCount(w) === 3){
     const today = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-    const n = Math.round((today - ROT3_START)/86400000);
-    return ((n % 3) + 3) % 3 + 1;
+    const a = rot3Anchor();
+    const n = Math.round((today - a.start)/86400000);
+    return (((a.day - 1 + n) % 3) + 3) % 3 + 1;
   }
   const start = new Date(d.getFullYear(),0,0);
   const dayOfYear = Math.floor((d - start)/86400000);
@@ -1590,8 +1603,16 @@ function chooseWorker(w){
   chooseDay(auto);
 }
 
-function switchRotation(){
-  const other = (state.day % rotCount(state.worker)) + 1;
+async function switchRotation(){
+  const w = state.worker;
+  const other = (state.day % rotCount(w)) + 1;
+  if(rotCount(w) === 3){
+    const names = ROT3_GROUP.map(displayName).join(', ');
+    if(!confirm('ఈరోజు నుండి క్రమం మార్చాలా?\n\nఈరోజు = '+ROTATION_LABEL[other]+'\n('+names+' — ముగ్గురికీ మారుతుంది, రేపటి నుండి ఆటోమేటిక్‌గా కొనసాగుతుంది)')) return;
+    const ok = await saveContent('rot3Anchor', {date:todayStr(), day:other, at:Date.now()});
+    if(!ok) return;
+    showToast('క్రమం సేవ్ అయింది ✅ — ఈరోజు '+ROTATION_LABEL[other]+', రేపు '+ROTATION_LABEL[(other % 3) + 1]);
+  }
   chooseDay(other, true);
 }
 
