@@ -302,7 +302,7 @@ body{overscroll-behavior-y:contain}
 
 <header>
   <div class="syncrow">
-    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v29dec-b</span></div>
+    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v29dec-d</span></div>
   </div>
   <div class="brandrow">
     <div class="brandbox">
@@ -396,6 +396,10 @@ body{overscroll-behavior-y:contain}
     <div class="sub" style="margin:-3px 4px 8px">Every food and lodge line in the app, whatever period is showing above, against the workbook.</div>
     <div class="card" id="wbCard"></div>
     <div class="btnrow"><button class="btn ghost" id="btnWbBackup">Download a backup first</button></div>
+    <div class="btnrow"><button class="btn ghost" onclick="pickRestore()">Restore from a backup file</button></div>
+    <div class="btnrow"><button class="btn ghost" onclick="copiesSheet()">Restore from a daily copy</button></div>
+    <div class="sub" id="copyState" style="margin:8px 4px"></div>
+    <input type="file" id="restoreFile" accept=".json,application/json" style="display:none">
     <div class="btnrow"><button class="btn danger" id="btnWbRebuild">Delete and reload from the workbook</button></div>
   </section>
 
@@ -1322,6 +1326,49 @@ const dbURL = () => FIREBASE_HOST.replace(/\/$/,'') + '/' + DB_PATH + '.json';
 function setSync(state, txt){
   const d = $('#dot'); d.className = 'dot ' + state; $('#syncTxt').textContent = txt;
 }
+let DB_EMPTY = false;
+const RESTORE_BTN = '<div class="btnrow"><button class="btn gold" onclick="pickRestore()">Restore from a backup file</button></div>';
+/* True when the database holds the built-in workbook lines and nothing else. */
+const workbookOnly = () => DB.ledger.length > 0 && DB.ledger.length <= SEED.length
+  && !['hall','bookings','assets','bfast','history'].some(k => (DB[k]||[]).length)
+  && DB.ledger.every(r => (r.d||'') <= WB.to);
+const asList = v => Array.isArray(v) ? v.filter(Boolean) : v && typeof v === 'object' ? Object.values(v).filter(Boolean) : [];
+/* Accepts this app's own backup, or a whole-database export with the accounts inside. */
+function findAccounts(o, depth){
+  if(!o || typeof o !== 'object') return null;
+  if(asList(o.ledger).some(r => r && r.d)) return o;
+  if((depth||0) > 3) return null;
+  for(const k of [DB_PATH, ...Object.keys(o)]){ const f = findAccounts(o[k], (depth||0)+1); if(f) return f; }
+  return null;
+}
+function pickRestore(){
+  if(!LOADED && !DB_EMPTY){ alert('The database could not be reached. Reload the app first, then restore.'); return; }
+  $('#restoreFile').value = ''; $('#restoreFile').click();
+}
+async function restoreFrom(file){
+  let o = null; try{ o = JSON.parse(await file.text()); }catch(e){}
+  return applyRestore(o, file.name);
+}
+async function applyRestore(o, name){
+  const got = findAccounts(o);
+  if(!got){ alert('That file has no accounts in it. Nothing was changed.'); return; }
+  const old = DB, next = { cats: Object.assign({os:[],hall:[],hallIn:[],asset:[],bf:[],bfIn:[]}, got.cats || {}) };
+  ['ledger','hall','adv','bookings','assets','bfast','history'].forEach(k => next[k] = asList(got[k]));
+  DB = next; const poor = workbookOnly(), cash = cashOnHand(); DB = old;
+  if(poor){ alert('This backup also has only the old workbook lines up to 19 Aug. Pick an earlier one. Nothing was changed.'); return; }
+  const last = o => o.ledger.map(r => r.d||'').sort().slice(-1)[0] || '';
+  const say = o => `${o.ledger.length} tape lines${last(o) ? ', up to ' + last(o) : ''} · ${o.hall.length} hall · ${o.bookings.length} bookings · ${o.assets.length} assets · ${o.bfast.length} breakfast`;
+  if(!confirm(`Restore this backup?\n\nBACKUP: ${say(next)}\nFood and lodge cash: ₹${money(cash)}\n\nIN THE APP NOW: ${say(old)}\n\nEverything in the app now is replaced. A copy of it downloads first.`)) return;
+  if(old.ledger.length) wbBackup(true);
+  DB = next; LOADED = true;
+  logHist('added','Backup restored', name, 0, [say(next)]);
+  clearTimeout(saveTimer); setSync('busy','Saving');
+  while(SAVING) await new Promise(r => setTimeout(r,200));
+  const ok = await save(true, true); render();
+  if(ok){ $('#cfgBanner').innerHTML = ''; toast('Backup restored and saved'); }
+  else { DB = old; LOADED = false; render(); alert('The restore could not be saved, so the database is unchanged. Reload and try again.'); }
+}
+
 async function load(){
   if(!FIREBASE_HOST.startsWith('http')){
     DB.ledger = SEED.map(r => ({id:uid(),...r,cat: num(r.co)? guessCat(r.ds) : ""}));
@@ -1341,16 +1388,19 @@ async function load(){
       DB.assets = data.assets || []; DB.history = data.history || [];
       DB.bfast = data.bfast || [];
       DB.cats = Object.assign({os:[],hall:[],hallIn:[],asset:[],bf:[],bfIn:[]}, data.cats || {});
-      LOADED = true; setSync('ok','Synced');
-      repairAug1();
+      DB.updated = data.updated || null;
+      LOADED = true; setSync('ok','Synced'); setBase();
+      if(!checkAgainstCopy()){ repairAug1(); dailyCopy(); }
     } else if(data){
       throw new Error('unexpected data');
     } else {
-      LOADED = true;                           // truly empty: first run
-      DB.ledger = SEED.map(r => ({id:uid(),...r,cat: num(r.co)? guessCat(r.ds) : ""}));
-      await save(true);
-      toast('Workbook data loaded — 168 lines, closing ₹26,677 on 19 Aug');
+      /* An empty answer never loads the workbook by itself any more: that is how the
+         real accounts were replaced on 27 Dec. Restore a backup instead. */
+      DB_EMPTY = true; setSync('err','Empty');
+      $('#cfgBanner').innerHTML = '<div class="banner"><b>The database has no accounts in it.</b> Nothing has been changed. Restore your latest good backup.' + RESTORE_BTN + '</div>';
     }
+    if(LOADED && workbookOnly())
+      $('#cfgBanner').innerHTML = '<div class="banner"><b>Your real accounts are missing.</b> Only the old workbook lines (2 Jul to 19 Aug) are in the database. Restore a backup, or start again with a fresh cash count from “+ Collection”.' + RESTORE_BTN + (phoneCopies().length ? '<div class="btnrow"><button class="btn ghost" onclick="copiesSheet()">Restore a daily copy</button></div>' : '') + '</div>';
   }catch(e){
     /* FIX 29 Dec: this used to fill in the old workbook lines (₹26,677), and the next
        entry then saved them over the real accounts. Now nothing is shown or saved. */
@@ -1381,18 +1431,164 @@ function repairAug1(){
 
 function queueSave(){
   if(!FIREBASE_HOST.startsWith('http')){ setSync('err','Local only'); return; }
+  if(BLOCKED){ setSync('err','Not saved'); alert('Not saved. Saving is stopped because most of your entries are missing. See the message at the top of Food & Lodge.'); return; }
   if(!LOADED){ setSync('err','Not saved'); alert('Not saved — your accounts have not loaded. Reload the app, then enter this again.'); return; }
   dirty = true; setSync('busy','Saving');
   clearTimeout(saveTimer); saveTimer = setTimeout(()=>save(),700);
 }
-async function save(silent){
-  if(!FIREBASE_HOST.startsWith('http') || !LOADED) return;
+/* ══════════ PROTECTION AGAINST LOSING THE ACCOUNTS (29 Dec) ══════════
+   1. Before saving, the app checks whether another phone saved in between. If so,
+      the two are put together entry by entry; neither one wipes the other.
+   2. A save that would remove most of the entries is refused.
+   3. If the database suddenly holds far fewer entries than before, saving stops
+      until you decide.
+   4. Once a day a full copy is kept on this phone (last 5 days) and, when the
+      database rules allow it, online (last 31 days). */
+const LISTS = ['ledger','hall','adv','bookings','assets','bfast'];
+const countAll = o => LISTS.reduce((s,k) => s + asList(o && o[k]).length, 0);
+const lostMost = (now, before) => before - now > 10 && now < before * 0.7;
+let BASE = null;                       // the accounts as last read or saved
+let SAVING = false, AGAIN = false, BLOCKED = false, retryTimer = null;
+const setBase = () => { BASE = JSON.parse(JSON.stringify(DB)); };
+
+function mergeRemote(remote){
+  const same = (x,y) => JSON.stringify(x, Object.keys(x||{}).sort()) === JSON.stringify(y, Object.keys(y||{}).sort())
+                     && JSON.stringify((x||{}).xc||[]) === JSON.stringify((y||{}).xc||[]);
+  LISTS.concat('history').forEach(k => {
+    const map = l => new Map(asList(l).map(x => [x.id, x]));
+    const base = map(BASE && BASE[k]), mine = map(DB[k]), out = [], seen = new Set();
+    asList(remote[k]).forEach(r => {
+      seen.add(r.id);
+      const m = mine.get(r.id), b0 = base.get(r.id);
+      if(!m){ if(!b0) out.push(r); return; }              // new there, or deleted here
+      if(!b0 || same(m, b0)){                             // not touched here: take theirs, keep the object
+        Object.keys(m).forEach(f => { if(!(f in r)) delete m[f]; }); Object.assign(m, r); }
+      out.push(m);
+    });
+    asList(DB[k]).forEach(m => { if(seen.has(m.id)) return;
+      const b0 = base.get(m.id);
+      if(!b0 || !same(m, b0)) out.push(m); });            // new or changed here
+    DB[k] = out;
+  });
+  Object.keys(remote.cats || {}).forEach(k => {
+    DB.cats[k] = [...new Set(asList(remote.cats[k]).concat(DB.cats[k] || []))]; });
+}
+async function readDb(path){
+  const r = await fetch(dbURL().replace(/\.json$/, (path||'') + '.json'));
+  const j = await r.json();
+  if(!r.ok || (j && j.error)) throw new Error('read refused');
+  return j;
+}
+/* force: a restore or workbook reload you have already confirmed. */
+async function save(silent, force){
+  if(!FIREBASE_HOST.startsWith('http') || !LOADED) return false;
+  if(BLOCKED && !force){ setSync('err','Not saved'); return false; }
+  if(SAVING){ AGAIN = true; return false; }
+  SAVING = true; clearTimeout(retryTimer);
+  let ok = false;
   try{
-    const res = await fetch(dbURL(),{method:'PUT',headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({...DB, updated: new Date().toISOString()})});
+    if(!force){
+      if(BASE && lostMost(countAll(DB), countAll(BASE))){
+        BLOCKED = true;
+        alert(`Stopped: this save would remove most of your accounts (${countAll(BASE)} entries down to ${countAll(DB)}). Nothing was saved. Reload the app.`);
+        throw new Error('blocked');
+      }
+      const stamp = await readDb('/updated');
+      if(stamp !== ((BASE && BASE.updated) || null)){
+        const remote = await readDb() || {};
+        if(BASE && lostMost(countAll(remote), countAll(BASE))){
+          if(!confirm(`The database now has only ${countAll(remote)} entries, but this phone has ${countAll(DB)}. Something may have wiped it.\n\nOK: put this phone's accounts back.\nCancel: save nothing.`)){
+            BLOCKED = true; throw new Error('blocked'); }
+        } else { mergeRemote(remote); render(); }
+      }
+    }
+    const updated = new Date().toISOString();
+    const sent = JSON.stringify({...DB, updated});
+    const res = await fetch(dbURL(),{method:'PUT',headers:{'Content-Type':'application/json'}, body:sent});
     if(!res.ok) throw new Error('save refused');
-    dirty = false; setSync('ok','Saved');
-  }catch(e){ setSync('err','Not saved'); if(!silent) toast('Could not save — check connection'); }
+    DB.updated = updated; BASE = JSON.parse(sent);
+    dirty = JSON.stringify({...DB, updated}) !== sent;
+    setSync('ok','Saved'); ok = true; if(force) BLOCKED = false;
+    if(!workbookOnly()) $('#cfgBanner').innerHTML = '';
+    dailyCopy();
+  }catch(e){
+    setSync('err','Not saved');
+    if(!BLOCKED){ if(!silent) toast('Not saved yet. Keep the app open, it will try again');
+      if(!force) retryTimer = setTimeout(() => save(true), 15000); }
+  }finally{
+    SAVING = false;
+    if(AGAIN){ AGAIN = false; save(silent); }
+  }
+  return ok;
+}
+
+/* ---- daily copies ---- */
+const COPY_KEY = 'os_acc_copy_';
+const COPIES_URL = p => FIREBASE_HOST.replace(/\/$/,'') + '/' + DB_PATH + '-copies/' + p + '.json';
+function phoneCopies(){
+  try{ return Object.keys(localStorage).filter(k => k.startsWith(COPY_KEY)).sort().reverse(); }
+  catch(e){ return []; }
+}
+function dailyCopy(){
+  if(!LOADED || BLOCKED || workbookOnly() || !countAll(DB)) return;
+  const day = istToday(), body = JSON.stringify(DB);
+  const put = () => localStorage.setItem(COPY_KEY + day, body);
+  try{ put(); }catch(e){                                   // storage full: make room, oldest first
+    try{ const old = phoneCopies().filter(k => k !== COPY_KEY + day);
+      while(old.length > 1){ localStorage.removeItem(old.pop()); try{ put(); break; }catch(_){} } }catch(_){} }
+  try{ phoneCopies().slice(5).forEach(k => localStorage.removeItem(k)); }catch(e){}
+  copyState(); cloudCopy(day, body);
+}
+let cloudBusy = false;
+async function cloudCopy(day, body){
+  let done = ''; try{ done = localStorage.getItem('os_acc_cloud') || ''; }catch(e){}
+  if(cloudBusy || done.startsWith(day)) return;            // once a day from each phone
+  cloudBusy = true; let state = day + '|blocked';
+  try{
+    const slot = 'd' + day.slice(8), opt = b => ({method:'PUT',headers:{'Content-Type':'application/json'},body:b});
+    const a = await fetch(COPIES_URL('days/' + slot), opt(body));
+    if(a.ok){ const i = await fetch(COPIES_URL('index/' + slot), opt(JSON.stringify({on:day, n:countAll(DB)})));
+      if(i.ok) state = day + '|ok'; }
+  }catch(e){ state = ''; }                                 // no connection: try again on the next save
+  try{ localStorage.setItem('os_acc_cloud', state); }catch(e){}
+  cloudBusy = false; copyState();
+}
+function copyState(){
+  const el = $('#copyState'); if(!el) return;
+  const p = phoneCopies()[0]; let c = ''; try{ c = localStorage.getItem('os_acc_cloud') || ''; }catch(e){}
+  el.innerHTML = 'Daily copy on this phone: <b>' + (p ? dLabel(p.slice(COPY_KEY.length)) : 'none yet') + '</b><br>Daily copy online: <b>'
+    + (c.endsWith('|ok') ? dLabel(c.slice(0,10)) : c.endsWith('|blocked') ? 'not allowed by the database rules' : 'none yet') + '</b>';
+}
+async function copiesSheet(){
+  if(!LOADED && !DB_EMPTY){ alert('The database could not be reached. Reload the app first, then restore.'); return; }
+  const rows = phoneCopies().map(k => ({where:'phone', key:k, on:k.slice(COPY_KEY.length)}));
+  try{ const r = await fetch(COPIES_URL('index')); const j = await r.json();
+    if(r.ok && j) Object.entries(j).forEach(([slot,v]) => rows.push({where:'online', key:slot, on:v.on, n:v.n})); }catch(e){}
+  rows.sort((a,b) => b.on.localeCompare(a.on));
+  openSheet(`<h2>Daily copies</h2><p class="note">Pick one to see what is in it. You confirm before anything changes.</p>`
+    + (rows.length ? rows.map((r,i) => `<button class="row" data-copy="${i}"><div class="m"><div class="t">${dLabel(r.on)}</div>
+        <div class="s">${r.where === 'phone' ? 'Kept on this phone' : 'Kept online · ' + r.n + ' entries'}</div></div></button>`).join('')
+      : '<div class="empty"><b>No copies yet</b>The first one is made after the next save.</div>'));
+  document.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+    const r = rows[+b.dataset.copy]; let o = null;
+    try{ o = r.where === 'phone' ? JSON.parse(localStorage.getItem(r.key)) : await (await fetch(COPIES_URL('days/' + r.key))).json(); }catch(e){}
+    closeSheet(); applyRestore(o, 'Daily copy of ' + r.on);
+  });
+}
+/* On opening: does the database hold far less than this phone's last copy? */
+function checkAgainstCopy(){
+  const k = phoneCopies()[0]; if(!k) return false;
+  let c; try{ c = JSON.parse(localStorage.getItem(k)); }catch(e){ return false; }
+  if(!lostMost(countAll(DB), countAll(c))) return false;
+  BLOCKED = true;
+  $('#cfgBanner').innerHTML = `<div class="banner"><b>Most of your entries are missing.</b> The database has ${countAll(DB)}, but this phone's copy from ${dLabel(k.slice(COPY_KEY.length))} has ${countAll(c)}. Saving is stopped until you choose.
+    <div class="btnrow"><button class="btn gold" onclick="copiesSheet()">Restore a daily copy</button></div>
+    <div class="btnrow"><button class="btn ghost" onclick="acceptFewer()">The smaller one is correct</button></div></div>`;
+  return true;
+}
+function acceptFewer(){
+  if(!confirm('Carry on with the smaller set of entries?')) return;
+  BLOCKED = false; $('#cfgBanner').innerHTML = ''; dailyCopy();
 }
 window.addEventListener('beforeunload', e => { if(dirty){ e.preventDefault(); e.returnValue=''; }});
 
@@ -2928,6 +3124,11 @@ function renderHero(){
   /* The header follows the tab you are on. Standing on the Hall tab and being
      shown the restaurant's cash was the one thing this header could get wrong. */
   if(TAB === 'hall' || TAB === 'bfast'){ renderBoxHero(TAB); return; }
+  if(workbookOnly()){
+    $('#heroLab').textContent = 'Real accounts missing'; $('#heroCash').textContent = '—';
+    $('#heroSub').textContent = 'Only the old August workbook is in the database. Restore a backup, or start with a fresh cash count.';
+    $('#heroBoxes').innerHTML = ''; return;
+  }
   const now = cashOnHand();                    // food and lodge only, never the hall
   const closeAt = closingAsAt(RANGE.to);       // food and lodge only
   /* When the chosen period ends on a past day, the big number follows the filter,
@@ -3429,7 +3630,7 @@ function wbRebuild(keepNewer){
           [`${dLabel(WB.from)} to ${dLabel(WB.to)}`,
            `Workbook closing: ₹${money(WB.close)}`,
            carry.length ? `${carry.length} line${carry.length===1?'':'s'} kept` : 'Nothing else kept']);
-  queueSave();
+  if(LOADED){ dirty = true; setSync('busy','Saving'); save(false, true); } else queueSave();
   RANGE = { from: WB.from, to: (istToday() > WB.to ? istToday() : WB.to), preset:'custom' };
   closeSheet();
   render();
@@ -3900,6 +4101,7 @@ $('#btnCsvHallExp').onclick = () => csv(
    .concat(DB.hall.filter(r=>r.type!=='in' && r.type!=='count' && !isHandover(r)).sort((a,b)=>(a.d||'').localeCompare(b.d||''))
      .map(r=>[r.d, r.cat||'', r.ds||'', r.ev||'', num(r.amt), r.mode||'', r.link?'Yes':'No'])),
   'hall-expenses.csv');
+$('#restoreFile').onchange = ev => { if(ev.target.files[0]) restoreFrom(ev.target.files[0]); };
 $('#btnWbBackup').onclick = () => wbBackup();
 $('#btnWbRebuild').onclick = () => wbRebuildSheet();
 /* quick entry tiles — the day comes from the date filter */
@@ -3942,7 +4144,7 @@ $('#btnHistClear').onclick = () => {
 
 
 (async function init(){
-  await load();
+  await load(); copyState();
   RANGE = presetRange('month');
   render();
 })();
