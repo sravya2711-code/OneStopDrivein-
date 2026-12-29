@@ -302,7 +302,7 @@ body{overscroll-behavior-y:contain}
 
 <header>
   <div class="syncrow">
-    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v29dec-d</span></div>
+    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v29dec-e</span></div>
   </div>
   <div class="brandrow">
     <div class="brandbox">
@@ -1358,15 +1358,22 @@ async function applyRestore(o, name){
   if(poor){ alert('This backup also has only the old workbook lines up to 19 Aug. Pick an earlier one. Nothing was changed.'); return; }
   const last = o => o.ledger.map(r => r.d||'').sort().slice(-1)[0] || '';
   const say = o => `${o.ledger.length} tape lines${last(o) ? ', up to ' + last(o) : ''} · ${o.hall.length} hall · ${o.bookings.length} bookings · ${o.assets.length} assets · ${o.bfast.length} breakfast`;
-  if(!confirm(`Restore this backup?\n\nBACKUP: ${say(next)}\nFood and lodge cash: ₹${money(cash)}\n\nIN THE APP NOW: ${say(old)}\n\nEverything in the app now is replaced. A copy of it downloads first.`)) return;
-  if(old.ledger.length) wbBackup(true);
+  if(!confirm(`Restore this backup?\n\nBACKUP: ${say(next)}\nFood and lodge cash: ₹${money(cash)}\n\nIN THE APP NOW: ${say(old)}\n\nEverything in the app now is replaced. A copy of it is kept on this phone.`)) return;
+  if(old.ledger.length) keepBefore();
   DB = next; LOADED = true;
   logHist('added','Backup restored', name, 0, [say(next)]);
   clearTimeout(saveTimer); setSync('busy','Saving');
   while(SAVING) await new Promise(r => setTimeout(r,200));
-  const ok = await save(true, true); render();
+  let ok = false;
+  for(let i = 0; i < 4 && !ok; i++){
+    if(i){ $('#syncTxt').textContent = 'Trying again'; await new Promise(r => setTimeout(r, 2000)); }
+    ok = await save(true, true);
+    /* the reply can be lost although the save arrived, so ask the database */
+    if(!ok) try{ if(await readDb('/updated') === SENT_STAMP){ DB.updated = SENT_STAMP; setBase(); BLOCKED = false; dirty = false; setSync('ok','Saved'); ok = true; dailyCopy(); } }catch(e){}
+  }
+  render();
   if(ok){ $('#cfgBanner').innerHTML = ''; toast('Backup restored and saved'); }
-  else { DB = old; LOADED = false; render(); alert('The restore could not be saved, so the database is unchanged. Reload and try again.'); }
+  else { DB = old; LOADED = false; render(); alert('The restore could not be saved after 4 tries.\n\nReason: ' + SAVE_ERR + '\n\nSend a screenshot of this message.'); }
 }
 
 async function load(){
@@ -1448,6 +1455,7 @@ const LISTS = ['ledger','hall','adv','bookings','assets','bfast'];
 const countAll = o => LISTS.reduce((s,k) => s + asList(o && o[k]).length, 0);
 const lostMost = (now, before) => before - now > 10 && now < before * 0.7;
 let BASE = null;                       // the accounts as last read or saved
+let SAVE_ERR = '', SENT_STAMP = '';      // why the last save failed, and what it was stamped
 let SAVING = false, AGAIN = false, BLOCKED = false, retryTimer = null;
 const setBase = () => { BASE = JSON.parse(JSON.stringify(DB)); };
 
@@ -1502,16 +1510,18 @@ async function save(silent, force){
         } else { mergeRemote(remote); render(); }
       }
     }
-    const updated = new Date().toISOString();
+    const updated = SENT_STAMP = new Date().toISOString();
     const sent = JSON.stringify({...DB, updated});
     const res = await fetch(dbURL(),{method:'PUT',headers:{'Content-Type':'application/json'}, body:sent});
-    if(!res.ok) throw new Error('save refused');
+    if(!res.ok){ let why = ''; try{ why = (await res.text()).slice(0,160); }catch(_){}
+      throw new Error('database said ' + res.status + ' ' + why); }
     DB.updated = updated; BASE = JSON.parse(sent);
     dirty = JSON.stringify({...DB, updated}) !== sent;
     setSync('ok','Saved'); ok = true; if(force) BLOCKED = false;
     if(!workbookOnly()) $('#cfgBanner').innerHTML = '';
     dailyCopy();
   }catch(e){
+    SAVE_ERR = String(e && e.message || e);
     setSync('err','Not saved');
     if(!BLOCKED){ if(!silent) toast('Not saved yet. Keep the app open, it will try again');
       if(!force) retryTimer = setTimeout(() => save(true), 15000); }
@@ -1564,14 +1574,15 @@ async function copiesSheet(){
   const rows = phoneCopies().map(k => ({where:'phone', key:k, on:k.slice(COPY_KEY.length)}));
   try{ const r = await fetch(COPIES_URL('index')); const j = await r.json();
     if(r.ok && j) Object.entries(j).forEach(([slot,v]) => rows.push({where:'online', key:slot, on:v.on, n:v.n})); }catch(e){}
+  try{ const x = JSON.parse(localStorage.getItem(BEFORE_KEY)); if(x && x.copy) rows.push({where:'before', on:x.on, copy:x.copy}); }catch(e){}
   rows.sort((a,b) => b.on.localeCompare(a.on));
   openSheet(`<h2>Daily copies</h2><p class="note">Pick one to see what is in it. You confirm before anything changes.</p>`
     + (rows.length ? rows.map((r,i) => `<button class="row" data-copy="${i}"><div class="m"><div class="t">${dLabel(r.on)}</div>
-        <div class="s">${r.where === 'phone' ? 'Kept on this phone' : 'Kept online · ' + r.n + ' entries'}</div></div></button>`).join('')
+        <div class="s">${r.where === 'before' ? 'Kept just before the last restore or reload' : r.where === 'phone' ? 'Kept on this phone' : 'Kept online · ' + r.n + ' entries'}</div></div></button>`).join('')
       : '<div class="empty"><b>No copies yet</b>The first one is made after the next save.</div>'));
   document.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
     const r = rows[+b.dataset.copy]; let o = null;
-    try{ o = r.where === 'phone' ? JSON.parse(localStorage.getItem(r.key)) : await (await fetch(COPIES_URL('days/' + r.key))).json(); }catch(e){}
+    try{ o = r.where === 'before' ? r.copy : r.where === 'phone' ? JSON.parse(localStorage.getItem(r.key)) : await (await fetch(COPIES_URL('days/' + r.key))).json(); }catch(e){}
     closeSheet(); applyRestore(o, 'Daily copy of ' + r.on);
   });
 }
@@ -3577,20 +3588,33 @@ function renderWbCard(){
       t.linked ? `, and ${t.linked} hall or asset line${t.linked>1?'s sit':' sits'} on the tape as well, so the two need not agree.` : '.'}
       ${t.newer ? `<br>${t.newer} food and lodge line${t.newer>1?'s were':' was'} entered after ${dLabel(WB.to)} — those are yours, not the workbook's, and are left out of the day check.` : ''}</div>`;
 }
-/* Keeps a copy of everything on the phone before anything is thrown away. */
-function wbBackup(quiet){
-  const url = URL.createObjectURL(new Blob([JSON.stringify(DB,null,2)],{type:'application/json'}));
+/* Before anything is replaced, a copy goes into this phone's own storage. It used to
+   be a download, but on an iPhone home-screen app a download opens a new page and
+   that cut off the save straight after it. */
+const BEFORE_KEY = 'os_acc_before';
+function keepBefore(){
+  try{ localStorage.setItem(BEFORE_KEY, JSON.stringify({on:istToday(), ledger:[], copy:DB})); return true; }catch(e){ return false; }
+}
+/* The Download button. iPhones save files through the Share sheet. */
+async function wbBackup(){
+  const name = `onestop-accounts-backup-${istToday()}.json`, body = JSON.stringify(DB,null,2);
+  try{
+    const file = new File([body], name, {type:'application/json'});
+    if(/iPhone|iPad|Android/i.test(navigator.userAgent) && navigator.canShare && navigator.canShare({files:[file]})){
+      await navigator.share({files:[file], title:name}); toast('Backup saved'); return; }
+  }catch(e){ if(e && e.name === 'AbortError') return; }
+  const url = URL.createObjectURL(new Blob([body],{type:'application/json'}));
   const a = document.createElement('a');
-  a.href = url; a.download = `onestop-accounts-backup-${istToday()}.json`; a.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1500);
-  if(!quiet) toast('Backup downloaded');
+  a.href = url; a.download = name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+  toast('Backup downloaded');
 }
 function wbRebuildSheet(){
   const t = wbLive();
   openSheet(`
     <h2>Reload food and lodge</h2>
     <p class="note">Every food and lodge line now in the app is thrown away and the ${WB.n} workbook
-      lines are put in their place. A backup file downloads first, on its own.</p>
+      lines are put in their place. A copy is kept on this phone first.</p>
     <div class="callout">
       <div class="cr"><span class="ck">Lines to be removed</span><span class="cv">${t.n}</span></div>
       <div class="cr"><span class="ck">Lines to be loaded</span><span class="cv">${WB.n}</span></div>
@@ -3612,8 +3636,8 @@ function wbRebuild(keepNewer){
   const t = wbLive();
   if(!confirm(`Replace ${t.n} food and lodge line${t.n===1?'':'s'} with the ${WB.n} workbook lines?\n\n`
     + (keepNewer ? `The ${t.newer} line${t.newer>1?'s':''} dated after ${dLabel(WB.to)} will be kept.\n\n` : '')
-    + 'A backup downloads first. This cannot be undone from inside the app.')) return;
-  wbBackup(true);
+    + 'A copy is kept on this phone first, under “Restore from a daily copy”.')) return;
+  if(!keepBefore() && !confirm('No room on this phone for a copy. Carry on without one?')) return;
   const carry = DB.ledger.filter(r =>
     r.hall || r.asset || (keepNewer && (r.d||'') > WB.to));
   const dropped = DB.ledger.length - carry.length;
