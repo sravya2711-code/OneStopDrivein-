@@ -302,7 +302,7 @@ body{overscroll-behavior-y:contain}
 
 <header>
   <div class="syncrow">
-    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v4dec-d</span></div>
+    <div class="sync"><span class="dot" id="dot"></span><span id="syncTxt">Loading</span><span style="opacity:.55;margin-left:7px">v29dec-b</span></div>
   </div>
   <div class="brandrow">
     <div class="brandbox">
@@ -361,6 +361,7 @@ body{overscroll-behavior-y:contain}
         <div class="stat"><div class="k">Paid by UPI</div><div class="v out" id="fx_upi">0</div></div>
         <div class="stat" id="fx_selfBox" style="display:none"><div class="k">Paid from self cash</div><div class="v out" id="fx_self">0</div></div>
         <div class="stat"><div class="k">Total spent</div><div class="v out" id="fx_tot">0</div></div>
+        <div class="stat wide" id="fx_ownBox" style="display:none"><div class="k">Closing cash to owner — not in the total</div><div class="v" id="fx_own" style="color:var(--hall)">0</div></div>
       </div>
     </div>
     <div class="secttl">Where the money went</div>
@@ -469,6 +470,7 @@ body{overscroll-behavior-y:contain}
         <div class="stat"><div class="k">Paid by bank</div><div class="v out" id="hx_bank">0</div></div>
         <div class="stat" id="hx_selfBox" style="display:none"><div class="k">Paid from self cash</div><div class="v out" id="hx_self">0</div></div>
         <div class="stat wide"><div class="k">Total hall expense</div><div class="v out" id="hx_tot">0</div></div>
+        <div class="stat wide" id="hx_ownBox" style="display:none"><div class="k">Closing cash to owner — not in the total</div><div class="v" id="hx_own" style="color:var(--hall)">0</div></div>
       </div>
     </div>
     <div class="secttl">Where the hall expense went</div>
@@ -687,6 +689,7 @@ let HFILTER = 'all';
 let RANGE = {from:'2000-01-01', to:'2099-12-31', preset:'month'};   // shared by OneStop, Hall and Report
 let BOOKVIEW = 'upcoming';   // 'upcoming' = today onward, 'period' = the chosen range
 let saveTimer = null, dirty = false;
+let LOADED = false;          // true only once the real accounts have been read
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -772,7 +775,7 @@ function askDelete(what, extra){
       OPENING cash — everything taken and spent that day is measured from it,
       whenever during the day it happened to be typed;
    3. otherwise the order the lines were entered.
-   chain(), walkRun() and closingParts() all use this, so the tape, the summary
+   chain(), walkRun() and closingParts() all use dayWalk(), so the tape, the summary
    card and the breakdown can never disagree about the same day. */
 const hasVal  = v => (v !== undefined && v !== null && v !== '');
 const isReset = r => hasVal(r.ob) || hasVal(r.cb);
@@ -781,14 +784,37 @@ const isReset = r => hasVal(r.ob) || hasVal(r.cb);
    afterwards was taken off a second time, so the closing came out below the cash
    actually counted. Now the counted closing is kept as it was typed, and the
    opening is worked back from it every time, from all of that day's lines. */
-const flDayMove = d => DB.ledger.reduce((s,r) =>
-  (r.d === d && isFL(r)) ? s + num(r.rc) + num(r.rm) + num(r.oc) - num(r.co) : s, 0);
-const resetOpen = r => hasVal(r.cb) ? num(r.cb) - flDayMove(r.d) : num(r.ob);
-const dayOrder = (a,b) =>
-  (a.r.d||'').localeCompare(b.r.d||'')
-  || (isReset(b.r) - isReset(a.r))
-  || a.i - b.i;
-const inDayOrder = rows => rows.map((r,i)=>({r,i})).sort(dayOrder).map(x=>x.r);
+const rowMove = r => num(r.rc) + num(r.rm) + num(r.oc) - num(r.co);
+/* The counts that actually set the box on each day: the latest opening count and
+   the latest closing count. Any older count on the same day is an ordinary line,
+   so the money entered on it is still added up instead of being wiped. */
+function dayCounts(rows){
+  const m = new Map();
+  rows.forEach(r => { if(!isReset(r)) return;
+    const c = m.get(r.d) || {};
+    if(hasVal(r.cb)) c.cb = r; else c.ob = r;
+    m.set(r.d, c); });
+  return m;
+}
+/* FIX 29 Dec: cash handed to the owner AFTER the closing count comes out of the
+   counted cash. Before, the count cancelled it and the closing figure at the top
+   never came down. A handover entered before the count is already inside it. */
+function resetOpen(r, counts){
+  if(!hasVal(r.cb)) return num(r.ob);
+  const at = DB.ledger.indexOf(r), first = (counts.get(r.d) || {}).ob;
+  return num(r.cb) - DB.ledger.reduce((s,x,i) =>
+    (x.d === r.d && isFL(x) && x !== first && !(x.toOwner && i > at)) ? s + rowMove(x) : s, 0);
+}
+/* Calendar first; inside a day the opening count, then the closing count, then
+   every other line as entered. Returns the rows and which of them set the box. */
+function dayWalk(rows){
+  const counts = dayCounts(rows);
+  const rank = r => { const c = counts.get(r.d); return !c ? 2 : c.ob === r ? 0 : c.cb === r ? 1 : 2; };
+  const list = rows.map((r,i)=>({r,i,k:rank(r)}))
+    .sort((a,b) => (a.r.d||'').localeCompare(b.r.d||'') || a.k - b.k || a.i - b.i)
+    .map(x => ({r:x.r, sets:x.k < 2}));
+  return {list, counts};
+}
 
 function chain(){
   let carry = 0;
@@ -800,9 +826,10 @@ function chain(){
      FOOD AND LODGE ONLY. Hall and asset payments have their own runs below, so the
      tape, the day book, the header and the workbook check all speak about the same
      money — restaurant and lodge — and nothing else. */
-  return inDayOrder(DB.ledger.filter(isFL)).map((r, i) => {
-    const reset  = isReset(r);
-    const open   = reset ? resetOpen(r) : carry;
+  const {list, counts} = dayWalk(DB.ledger.filter(isFL));
+  return list.map(({r, sets}, i) => {
+    const reset  = sets;
+    const open   = reset ? resetOpen(r, counts) : carry;
     const cashIn = num(r.rc) + num(r.rm);
     /* oc — cash you hand to the manager (Triveni) for spending and salaries. It goes
        INTO the box, so it raises closing cash, but it is not a collection: it is kept
@@ -815,7 +842,8 @@ function chain(){
              diff: hasPh ? num(r.ph) - close : null };
   });
 }
-const cashOnHand = () => { const c = chain(); return c.length ? c[c.length-1].close : 0; };
+/* The box as it stands TODAY. A line dated in the future waits for its day. */
+const cashOnHand = () => closingAsAt(istToday());
 /* ONE running balance in the whole app, and it is food and lodge only.
    The hall and the assets are totals over a period, not cash boxes — they have no
    opening, no closing and nothing carried across days, so there is nothing else
@@ -825,11 +853,11 @@ function walkRun(d, pick){
   if(!d) return 0;
   /* FIX: same calendar order as chain(), so the summary card and the tape can
      never disagree about the same day's closing figure. */
-  const rows = inDayOrder(DB.ledger.filter(r => (r.d||'') <= d && pick(r)));
+  const {list, counts} = dayWalk(DB.ledger.filter(r => (r.d||'') <= d && pick(r)));
   let bal = 0;
-  rows.forEach(r => {
-    if(isReset(r)) bal = resetOpen(r);
-    bal += num(r.rc) + num(r.rm) + num(r.oc) - num(r.co);
+  list.forEach(({r, sets}) => {
+    if(sets) bal = resetOpen(r, counts);
+    bal += rowMove(r);
   });
   return bal;
 }
@@ -971,14 +999,16 @@ const isHandover = r => r && r.type === 'owner';
 function cashRun(list){
   /* Same three rules as the food and lodge chain: calendar order first, a fresh
      count first inside its own day, then the order things were entered. */
-  const items = list.map((r,i)=>({r,i})).sort((a,b)=>
-    (a.r.d||'').localeCompare(b.r.d||'') || (isCount(b.r) - isCount(a.r)) || a.i - b.i);
+  const counts = dayCounts(list.filter(isCount));
+  const rank = r => { const c = counts.get(r.d); return !isCount(r) || !c ? 2 : c.ob === r ? 0 : c.cb === r ? 1 : 2; };
+  const items = list.map((r,i)=>({r,i,k:rank(r)})).sort((a,b)=>
+    (a.r.d||'').localeCompare(b.r.d||'') || a.k - b.k || a.i - b.i);
   let carry = 0;
-  return items.map(({r}) => {
+  return items.map(({r, i, k}) => {
     let open = carry, cin = 0, cout = 0;
     /* FIX: a counted CLOSING figure stays the closing — the opening is worked back
        from every cash line on that day, including ones entered after the count. */
-    if(isCount(r)) open = hasVal(r.cb) ? num(r.cb) - boxDayMove(list, r.d, r.id) : num(r.ob);
+    if(isCount(r)){ if(k < 2) open = hasVal(r.cb) ? num(r.cb) - boxDayMove(list, r.d, r.id, i) : num(r.ob); }
     else if((r.mode || 'Cash') === 'Cash'){
       if(r.type === 'in') cin = num(r.amt); else cout = num(r.amt);
     }
@@ -998,7 +1028,7 @@ function hallList(){
 }
 const hallRun = () => cashRun(hallList());
 const bfRun   = () => cashRun(DB.bfast||[]);
-const runNow     = run => run.length ? run[run.length-1].close : 0;
+const runNow     = run => runCloseAt(run, istToday());   // today, not a future-dated line
 const runCloseAt = (run, d) => { let v = 0; run.forEach(x => { if((x.r.d||'') <= d) v = x.close; }); return v; };
 /* FIX: the opening on a day is what the box STARTED that day with. When the
    cash was counted that day, that is the counted figure — not the previous
@@ -1010,8 +1040,11 @@ const runOpenAt  = (run, d) => {
 };
 /* What everything else dated d does to the box — used to turn a counted CLOSING
    figure into the opening it implies, exactly like the food and lodge form. */
-function boxDayMove(list, d, skipId){
-  return list.reduce((s, r) => {
+/* countAt: where the count sits in the list — handovers entered after it are left
+   out, so they come off the counted cash (same rule as food and lodge). */
+function boxDayMove(list, d, skipId, countAt){
+  return list.reduce((s, r, i) => {
+    if(countAt !== undefined && isHandover(r) && i > countAt) return s;
     if(r.d !== d || r.id === skipId || isCount(r)) return s;
     if((r.mode || 'Cash') !== 'Cash') return s;
     return s + (r.type === 'in' ? num(r.amt) : -num(r.amt));
@@ -1292,7 +1325,7 @@ function setSync(state, txt){
 async function load(){
   if(!FIREBASE_HOST.startsWith('http')){
     DB.ledger = SEED.map(r => ({id:uid(),...r,cat: num(r.co)? guessCat(r.ds) : ""}));
-    setSync('err','Local only');
+    LOADED = true; setSync('err','Local only');
     $('#cfgBanner').innerHTML = '<div class="banner"><b>Not syncing yet.</b> Add your Firebase database URL at the top of the file (FIREBASE_HOST) and reload. Until then the workbook data shows here but nothing you add will be kept.</div>';
     return;
   }
@@ -1300,23 +1333,29 @@ async function load(){
   try{
     const res = await fetch(dbURL());
     const data = await res.json();
+    /* A refused read (sign-in expired) is NOT an empty database. */
+    if(!res.ok || (data && data.error)) throw new Error('read refused');
     if(data && (data.ledger || data.hall || data.adv)){
       DB.ledger = data.ledger || []; DB.hall = data.hall || []; DB.adv = data.adv || [];
       DB.bookings = data.bookings || [];
       DB.assets = data.assets || []; DB.history = data.history || [];
       DB.bfast = data.bfast || [];
       DB.cats = Object.assign({os:[],hall:[],hallIn:[],asset:[],bf:[],bfIn:[]}, data.cats || {});
-      setSync('ok','Synced');
+      LOADED = true; setSync('ok','Synced');
       repairAug1();
+    } else if(data){
+      throw new Error('unexpected data');
     } else {
+      LOADED = true;                           // truly empty: first run
       DB.ledger = SEED.map(r => ({id:uid(),...r,cat: num(r.co)? guessCat(r.ds) : ""}));
       await save(true);
       toast('Workbook data loaded — 168 lines, closing ₹26,677 on 19 Aug');
     }
   }catch(e){
-    DB.ledger = SEED.map(r => ({id:uid(),...r,cat: num(r.co)? guessCat(r.ds) : ""}));
-    setSync('err','Offline');
-    $('#cfgBanner').innerHTML = '<div class="banner"><b>Can\'t reach the database.</b> Check the connection, then reload. Anything you add now will not be kept.</div>';
+    /* FIX 29 Dec: this used to fill in the old workbook lines (₹26,677), and the next
+       entry then saved them over the real accounts. Now nothing is shown or saved. */
+    LOADED = false; setSync('err','Not loaded');
+    $('#cfgBanner').innerHTML = '<div class="banner"><b>Your accounts did not load.</b> Check the connection and sign-in, then reload. Entries cannot be saved until then.<div class="btnrow"><button class="btn ghost" onclick="location.reload()">Reload</button></div></div>';
   }
 }
 /* ══════════ ONE-TIME REPAIR — 1 Aug fresh count ══════════
@@ -1342,14 +1381,16 @@ function repairAug1(){
 
 function queueSave(){
   if(!FIREBASE_HOST.startsWith('http')){ setSync('err','Local only'); return; }
+  if(!LOADED){ setSync('err','Not saved'); alert('Not saved — your accounts have not loaded. Reload the app, then enter this again.'); return; }
   dirty = true; setSync('busy','Saving');
   clearTimeout(saveTimer); saveTimer = setTimeout(()=>save(),700);
 }
 async function save(silent){
-  if(!FIREBASE_HOST.startsWith('http')) return;
+  if(!FIREBASE_HOST.startsWith('http') || !LOADED) return;
   try{
-    await fetch(dbURL(),{method:'PUT',headers:{'Content-Type':'application/json'},
+    const res = await fetch(dbURL(),{method:'PUT',headers:{'Content-Type':'application/json'},
       body: JSON.stringify({...DB, updated: new Date().toISOString()})});
+    if(!res.ok) throw new Error('save refused');
     dirty = false; setSync('ok','Saved');
   }catch(e){ setSync('err','Not saved'); if(!silent) toast('Could not save — check connection'); }
 }
@@ -1395,7 +1436,7 @@ const openingFromClosing = (target, d, skipId, own) => target - dayMove(d, skipI
 function openingFor(id){
   const c = chain();
   if(id){ const x = c.find(v => v.r.id === id); if(x) return {amt:x.open, after:null}; }
-  const last = c.length ? c[c.length-1] : null;
+  const last = c.filter(v => (v.r.d||'') <= istToday()).pop() || null;
   return {amt: last ? last.close : 0, after: last ? last.r.d : null};
 }
 function openingCallout(id){
@@ -1576,6 +1617,7 @@ function collectionForm(id){
       up:num($('#y_up').value)||'', ru:num($('#y_ru').value)||'', ds:$('#y_ds').value.trim(),
       ph:$('#y_ph').value===''?'':num($('#y_ph').value),
       ob: '', cb: '' };
+    if(chk.checked && $('#y_ob').value.trim()===''){ toast('Type the counted figure, or untick fresh count'); return; }
     if(chk.checked){
       const typed = num($('#y_ob').value);
       if(mode() === 'close'){
@@ -2230,6 +2272,7 @@ function countForm(which, id){
   $('#n_save').onclick = () => {
     const d = $('#n_d').value, typed = num($('#n_amt').value);
     if(!d){ toast('Pick a date'); return; }
+    if($('#n_amt').value.trim()===''){ toast('Type the figure you counted'); return; }
     const isClose = $('#n_mode').value === 'close';
     const ob = isClose ? typed - boxDayMove(list(), d, id) : typed;   // reference only for a closing count
     const rec = { type:'count', d, ob, cb: isClose ? typed : '', ds:$('#n_ds').value.trim() };
@@ -2877,6 +2920,11 @@ function renderHeroBoxes(active){
 }
 
 function renderHero(){
+  if(!LOADED){                                 // never show a made-up balance
+    $('#heroLab').textContent = 'Accounts not loaded'; $('#heroCash').textContent = '—';
+    $('#heroSub').textContent = 'The figures could not be read. Nothing has been changed.';
+    $('#heroBoxes').innerHTML = ''; return;
+  }
   /* The header follows the tab you are on. Standing on the Hall tab and being
      shown the restaurant's cash was the one thing this header could get wrong. */
   if(TAB === 'hall' || TAB === 'bfast'){ renderBoxHero(TAB); return; }
@@ -2889,14 +2937,17 @@ function renderHero(){
   $('#heroLab').textContent  = past ? 'Food and lodge closing on ' + dLabel(RANGE.to) : 'Food and lodge cash';
   $('#heroCash').textContent = money(past ? closeAt : now);
   const c = chain();
-  const last = c.length ? c.map(x=>x.r.d||'').sort().slice(-1)[0] : null;
-  const lastDiff = [...c].reverse().find(x=>x.diff!==null);
+  const upto = c.filter(x => (x.r.d||'') <= istToday());
+  const later = c.length - upto.length;          // dated after today
+  const last = upto.length ? upto[upto.length-1].r.d : null;
+  const lastDiff = [...upto].reverse().find(x=>x.diff!==null);
   let sub;
   if(past){
     sub = `Restaurant and lodge only. It holds <b>₹${money(now)}</b> today.`;
   } else {
     sub = last ? `Everything recorded, up to ${dLabel(last)}` : 'Nothing recorded yet';
     if(lastDiff) sub += ` · Count was <b>${lastDiff.diff===0?'exact':(lastDiff.diff>0?'+':'')+money(lastDiff.diff)}</b>`;
+    if(later) sub += `<br><b>${later} line${later===1?' is':'s are'} dated after today</b> (up to ${dLabel(c[c.length-1].r.d)} ${c[c.length-1].r.d.slice(0,4)}) and not counted yet — check the date.`;
     /* The hall and the assets are totalled on their own tabs and are never added
        in here, so the header can never be read as the whole business. */
     if(DB.ledger.some(r => !isFL(r)) || (DB.assets||[]).length || DB.hall.length || (DB.bfast||[]).length)
@@ -2921,8 +2972,9 @@ function renderBoxHero(which){
   } else if(past){
     sub = `It holds <b>₹${money(f.now)}</b> today.`;
   } else {
-    const last = run[run.length-1].r.d;
-    sub = `Everything recorded, up to ${dLabel(last)}`;
+    const upto = run.filter(x => (x.r.d||'') <= istToday()), later = run.length - upto.length;
+    sub = upto.length ? `Everything recorded, up to ${dLabel(upto[upto.length-1].r.d)}` : 'Nothing recorded up to today';
+    if(later) sub += ` · <b>${later} line${later===1?'':'s'} dated after today, not counted yet</b>`;
     const cnt = [...run].reverse().find(x => isCount(x.r));
     if(cnt) sub += ` · last counted ${dLabel(cnt.r.d)}`;
   }
@@ -3055,16 +3107,21 @@ function renderOneStop(){
   $('#fx_selfBox').style.display = fxSelf ? '' : 'none';
   $('#fx_tot').textContent  = '₹'+money(fxCash+fxUpi+fxSelf);
 
+  $('#fx_own').textContent = '₹'+money(t.own);
+  $('#fx_ownBox').style.display = t.own ? '' : 'none';
+
   const fxCats = {};
   fx.forEach(r => { const k = r.cat || 'Not categorised';
     fxCats[k] = (fxCats[k]||0) + num(r.co) + num(r.uo) + num(r.so); });
   $('#fx_cats').innerHTML = barSplit(fxCats, '#2C4C5E', 'Categories appear once money goes out.', 'fl');
 
-  $('#fxList').innerHTML = fx.length ? fx.map(r=>`
+  /* Cash handed to the owner is listed with the expenses, but never added to them. */
+  const fxAll = fx.concat(ownRows()).sort((a,b)=>(b.d||'').localeCompare(a.d||''));
+  $('#fxList').innerHTML = fxAll.length ? fxAll.map(r=>`
     <button class="row" data-id="${r.id}">
       <div class="m"><div class="t">${r.ds || r.cat || 'Payment'}</div>
-        <div class="s wrap">${dLabel(r.d)} · ${r.cat||'Not categorised'} · ${payLabel(r)}</div></div>
-      <div class="a" style="color:var(--out)">−₹${money(num(r.co)+num(r.uo)+num(r.so))}</div>
+        <div class="s wrap">${dLabel(r.d)} · ${r.cat||'Not categorised'} · ${payLabel(r)}${isOwner(r)?' · not in Total spent':''}</div></div>
+      <div class="a" style="color:${isOwner(r)?'var(--hall)':'var(--out)'}">−₹${money(num(r.co)+num(r.uo)+num(r.so))}</div>
     </button>`).join('')
     : `<div class="empty"><b>Nothing spent in this period</b>Use “− Expense” to record a food or lodge payment.</div>`;
   document.querySelectorAll('#fxList .row').forEach(b => b.onclick = () => editLine(b.dataset.id));
@@ -3229,10 +3286,11 @@ function wbDayDiff(){
    wrong can be traced instead of guessed at. A fresh count wipes everything before
    it, so the walk starts at the last one on or before the day asked for. */
 function closingParts(d){
-  const rows = inDayOrder(DB.ledger.filter(r => (r.d||'') <= d));
+  const {list, counts} = dayWalk(DB.ledger.filter(r => (r.d||'') <= d));
+  const rows = list.map(x => x.r);
   let start = 0, base = 0, baseAt = null;
-  rows.forEach((r,i) => {
-    if(isReset(r)){ start = i; base = resetOpen(r); baseAt = r.d; } });
+  list.forEach(({r, sets},i) => {
+    if(sets){ start = i; base = resetOpen(r, counts); baseAt = r.d; } });
   const p = { base, baseAt, own:0, hall:0, asset:0, ownN:0, hallN:0, assetN:0 };
   rows.slice(start).forEach(r => {
     const eff = num(r.rc) + num(r.rm) + num(r.oc) - num(r.co);
@@ -3246,8 +3304,8 @@ function closingParts(d){
 /* What the workbook itself closes at on a given day. */
 function wbCloseAsAt(d){
   let bal = 0;
-  inDayOrder(SEED.filter(r => r.d <= d)).forEach(r => {
-    if(isReset(r)) bal = num(r.ob);
+  dayWalk(SEED.filter(r => r.d <= d)).list.forEach(({r, sets}) => {
+    if(sets) bal = num(r.ob);
     bal += num(r.rc) + num(r.rm) - num(r.co); });
   return bal;
 }
@@ -3508,18 +3566,20 @@ function renderHall(){
   $('#hx_self').textContent = '₹'+money(t.hallExpSelf);
   $('#hx_selfBox').style.display = t.hallExpSelf ? '' : 'none';
   $('#hx_tot').textContent  = '₹'+money(t.hallExp);
+  $('#hx_own').textContent = '₹'+money(t.hallOwn);
+  $('#hx_ownBox').style.display = t.hallOwn ? '' : 'none';
 
   const cats = {};
   DB.hall.filter(r=>inRange(r.d) && r.type!=='in' && !isCount(r) && !isHandover(r))
          .forEach(r => cats[r.cat||'Other'] = (cats[r.cat||'Other']||0) + num(r.amt));
   $('#h_cats').innerHTML = barSplit(cats, 'var(--hall)', 'Add a hall expense and the split appears here.', 'hall');
 
-  const rows = DB.hall.filter(r=>inRange(r.d) && !isCount(r) && !isHandover(r)).sort((a,b)=>(b.d||'').localeCompare(a.d||''));
+  const rows = DB.hall.filter(r=>inRange(r.d) && !isCount(r)).sort((a,b)=>(b.d||'').localeCompare(a.d||''));
   const line = r => `
     <button class="row" data-id="${r.id}">
       <div class="m"><div class="t">${r.ds || r.cat}</div>
-        <div class="s wrap">${dLabel(r.d)} · ${r.cat}${r.ev?' · '+r.ev:''} · ${r.mode}${r.link?' · on tape':''}</div></div>
-      <div class="a" style="color:${r.type==='in'?'var(--in)':'var(--out)'}">${r.type==='in'?'+':'−'}₹${money(r.amt)}</div>
+        <div class="s wrap">${dLabel(r.d)} · ${r.cat}${r.ev?' · '+r.ev:''} · ${r.mode}${r.link?' · on tape':''}${isHandover(r)?' · not in the expense total':''}</div></div>
+      <div class="a" style="color:${r.type==='in'?'var(--in)':isHandover(r)?'var(--hall)':'var(--out)'}">${r.type==='in'?'+':'−'}₹${money(r.amt)}</div>
     </button>`;
   const outs = rows.filter(r=>r.type!=='in'), ins = rows.filter(r=>r.type==='in');
   $('#hallOutList').innerHTML = outs.length ? outs.map(line).join('')
@@ -3527,7 +3587,8 @@ function renderHall(){
   $('#hallInList').innerHTML = ins.length ? ins.map(line).join('')
     : `<div class="empty"><b>Nothing received in this period</b>Booking payments and EV charging income show up here.</div>`;
   document.querySelectorAll('#hallOutList .row, #hallInList .row')
-    .forEach(b => b.onclick = () => hallForm(b.dataset.id));
+    .forEach(b => b.onclick = () => rows.some(r => r.id === b.dataset.id && isHandover(r))
+      ? boxHandoverForm('hall', b.dataset.id) : hallForm(b.dataset.id));
   renderAssets();                       // the Assets section now sits on this tab
 }
 
@@ -3579,13 +3640,13 @@ function renderBfast(){
     .forEach(r => cats[r.cat||'Other'] = (cats[r.cat||'Other']||0) + num(r.amt));
   $('#bf_cats').innerHTML = barSplit(cats, 'var(--out)', 'Add a breakfast expense and the split appears here.', 'bf');
 
-  const rows = (DB.bfast||[]).filter(r=>inRange(r.d) && !isCount(r) && !isHandover(r))
+  const rows = (DB.bfast||[]).filter(r=>inRange(r.d) && !isCount(r))
     .sort((a,b)=>(b.d||'').localeCompare(a.d||''));
   const line = r => `
     <button class="row" data-id="${r.id}">
       <div class="m"><div class="t">${r.ds || r.cat}</div>
-        <div class="s wrap">${dLabel(r.d)} · ${r.cat} · ${r.mode}</div></div>
-      <div class="a" style="color:${r.type==='in'?'var(--in)':'var(--out)'}">${r.type==='in'?'+':'−'}₹${money(r.amt)}</div>
+        <div class="s wrap">${dLabel(r.d)} · ${r.cat} · ${r.mode}${isHandover(r)?' · not in the expense total':''}</div></div>
+      <div class="a" style="color:${r.type==='in'?'var(--in)':isHandover(r)?'var(--hall)':'var(--out)'}">${r.type==='in'?'+':'−'}₹${money(r.amt)}</div>
     </button>`;
   const outs = rows.filter(r=>r.type!=='in'), ins = rows.filter(r=>r.type==='in');
   $('#bfOutList').innerHTML = outs.length ? outs.map(line).join('')
@@ -3593,7 +3654,8 @@ function renderBfast(){
   $('#bfInList').innerHTML = ins.length ? ins.map(line).join('')
     : `<div class="empty"><b>Nothing received in this period</b>Tap “+ Income” to record the counter's takings.</div>`;
   document.querySelectorAll('#bfOutList .row, #bfInList .row')
-    .forEach(b => b.onclick = () => bfForm(b.dataset.id));
+    .forEach(b => b.onclick = () => rows.some(r => r.id === b.dataset.id && isHandover(r))
+      ? boxHandoverForm('bf', b.dataset.id) : bfForm(b.dataset.id));
 }
 
 function renderReport(){
@@ -3685,6 +3747,7 @@ function renderReport(){
       <div class="stat"><div class="k">Breakfast</div><div class="v out">₹${money(t.bfExp)}</div></div>
       <div class="stat wide"><div class="k">Total expenditure</div>
         <div class="v out" style="font-size:26px">₹${money(t.totalExp)}</div></div>
+      ${t.own+t.hallOwn+t.bfOwn ? `<div class="stat wide"><div class="k">Closing cash to owner — not in the total</div><div class="v" style="color:var(--hall)">₹${money(t.own+t.hallOwn+t.bfOwn)}</div></div>` : ''}
     </div>
     <div class="formula" style="margin-top:9px">Everything spent in this period, whichever tab it was entered on — cash, UPI, bank and self cash together.
       <br><b>This is not closing cash.</b> Closing cash is what is left in a tin and only cash moves it, so a bill paid by bank or UPI is expenditure here while the tin stays exactly where it was. The two figures are meant to differ.</div>
